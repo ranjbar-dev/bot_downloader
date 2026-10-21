@@ -230,18 +230,16 @@ Then send a >50MB video link through the bot and watch it succeed where it previ
 - **RAM budget**: `igsave-bot` (`MemoryMax=700M`) + `telegram-bot-api` (`MemoryMax=768M`) ≈ 1.5GB of caps on a 2GB box. That's deliberately tight against the OS; keep swap enabled.
 - **Disk**: at a 2000 MB ceiling the cache fills far faster. `CACHE_MAX_MB=10000` now holds ~5 entries — still correct, just a lower hit rate. Lower `CACHE_TTL_SECONDS` if you'd rather churn than cache.
 
-## Direct and Telegram delivery choices
+## Automatic Telegram downloads
 
-After a user sends a supported link, the bot asks whether to provide a direct
-download, upload the media to Telegram, or do both. Providers with multiple
-formats ask for video/audio quality after that choice. Each answered picker is
-removed, then one status message shows download, processing, direct-link, and
-Telegram-upload progress. It updates every 5 seconds when its text changes,
-for example `⬇️ Downloading 50%`.
+Supported links are downloaded at the best available video quality and uploaded
+straight to Telegram, without delivery or quality questions. Instagram profile
+links return profile info automatically. One status message shows download,
+processing, and Telegram upload progress, updating every 5 seconds when its
+text changes (for example `⬇️ Downloading 50%`). Existing file size limits apply.
 
-Set `DIRECT_DOWNLOAD_BASE_URL` to enable the **Direct download** and **Both**
-choices. Without it, the bot keeps the picker visible and tells users to choose
-Telegram delivery. Completed, unexpired cache files are served under
+The optional direct download server remains available when configured with
+`DIRECT_DOWNLOAD_BASE_URL`. Completed, unexpired cache files are served under
 `/downloads/`; links stop working when normal cache eviction removes the files.
 
 ```env

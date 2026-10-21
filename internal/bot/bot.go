@@ -221,39 +221,19 @@ func (bot *Bot) handleMessage(b *gotgbot.Bot, ctx *ext.Context) error {
 		return replyErr
 	}
 
-	return bot.promptDelivery(b, j)
+	return bot.startDownload(b, j)
 }
 
-func deliveryKeyboard() gotgbot.InlineKeyboardMarkup {
-	return gotgbot.InlineKeyboardMarkup{InlineKeyboard: [][]gotgbot.InlineKeyboardButton{
-		{{Text: "🔗 Direct download", CallbackData: deliveryCallbackPrefix + string(deliveryDirect)}},
-		{{Text: "📥 Telegram download", CallbackData: deliveryCallbackPrefix + string(deliveryTelegram)}},
-		{{Text: "📦 Both", CallbackData: deliveryCallbackPrefix + string(deliveryBoth)}},
-	}}
-}
-
-func (bot *Bot) promptDelivery(b *gotgbot.Bot, j job) error {
-	bot.setPendingDelivery(j.userID, j)
-	_, err := b.SendMessage(j.chatID, "📦 How would you like to receive it?", &gotgbot.SendMessageOpts{ReplyMarkup: deliveryKeyboard()})
-	return err
+// startDownload sends every new request to Telegram at the provider's best quality.
+func (bot *Bot) startDownload(b *gotgbot.Bot, j job) error {
+	j.delivery = deliveryTelegram
+	j.quality = ""
+	return bot.promptNextChoice(b, j)
 }
 
 func (bot *Bot) promptNextChoice(b *gotgbot.Bot, j job) error {
 	if ip, ok := j.provider.(platform.InstagramProfile); ok && ip.IsProfileURL(j.rawURL) {
-		bot.setPendingQuality(j.userID, j)
-		_, err := b.SendMessage(j.chatID, "🎚 Stories or profile info?", &gotgbot.SendMessageOpts{ReplyMarkup: instagramKeyboard()})
-		return err
-	}
-	if qp, ok := j.provider.(platform.QualityProvider); ok {
-		qctx, cancel := context.WithTimeout(context.Background(), time.Duration(bot.cfg.JobTimeoutSeconds)*time.Second)
-		qualities := qp.Qualities(qctx, j.rawURL)
-		cancel()
-		if len(qualities) > 0 {
-			j.qualities = qualities
-			bot.setPendingQuality(j.userID, j)
-			_, err := b.SendMessage(j.chatID, "🎚 Choose quality:", &gotgbot.SendMessageOpts{ReplyMarkup: qualityKeyboard(qualities)})
-			return err
-		}
+		j.quality = instagramProfileQuality
 	}
 	return bot.enqueue(b, j)
 }
@@ -469,7 +449,7 @@ func (bot *Bot) handleCheckJoin(b *gotgbot.Bot, ctx *ext.Context) error {
 		return nil
 	}
 
-	err = bot.promptDelivery(b, j)
+	err = bot.startDownload(b, j)
 	_, _ = cq.Answer(b, &gotgbot.AnswerCallbackQueryOpts{Text: "✅ Joined!"})
 	return err
 }

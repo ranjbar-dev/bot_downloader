@@ -20,11 +20,8 @@ User (in Telegram) --> sends message containing instagram.com link
   Rate limit check (per user)
         |-- exceeded --> reply "slow down", stop
         v
-  Ask delivery: Direct download / Telegram download / Both
-        |-- direct URL server not configured --> keep picker, explain Telegram-only availability
-        v
-  Ask quality when the provider offers video/audio choices
-        |-- user chooses --> delete the answered picker message
+  Select Telegram delivery and the provider's best available quality automatically
+        |-- Instagram profile URL --> download profile info
         v
   Cache lookup: sha256(raw URL) as key
         |-- fresh entry on disk (< CACHE_TTL_SECONDS old) --> skip straight to Send
@@ -42,10 +39,7 @@ User (in Telegram) --> sends message containing instagram.com link
   Mark cache entry done (write .done marker, sets the TTL clock)
         |
         v
-  Deliver according to the user's choice:
-    - direct   -> edit status with cache-backed HTTP download button(s)
-    - Telegram -> video/photo/audio/media group
-    - both     -> Telegram media plus HTTP download button(s)
+  Upload to Telegram: video/photo/audio/media group
         |
         +-- while active, edit one status message every 5 seconds when its text changes
             (real yt-dlp download percentage; phase estimate for Telegram upload)

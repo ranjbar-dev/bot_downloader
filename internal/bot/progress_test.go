@@ -2,23 +2,6 @@ package bot
 
 import "testing"
 
-func TestDeliveryKeyboardOffersAllModes(t *testing.T) {
-	keyboard := deliveryKeyboard()
-	if len(keyboard.InlineKeyboard) != 3 {
-		t.Fatalf("delivery rows = %d, want 3", len(keyboard.InlineKeyboard))
-	}
-	want := []string{
-		deliveryCallbackPrefix + string(deliveryDirect),
-		deliveryCallbackPrefix + string(deliveryTelegram),
-		deliveryCallbackPrefix + string(deliveryBoth),
-	}
-	for i, callback := range want {
-		if got := keyboard.InlineKeyboard[i][0].CallbackData; got != callback {
-			t.Errorf("row %d callback = %q, want %q", i, got, callback)
-		}
-	}
-}
-
 func TestProgressText(t *testing.T) {
 	tests := []struct {
 		phase   progressPhase
