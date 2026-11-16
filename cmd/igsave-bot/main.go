@@ -64,6 +64,7 @@ func main() {
 		platform.NewYtDlpProviderWithQuality("inxxx",
 			[]string{"inxxx.com", "www.inxxx.com"},
 			cfg.YtDlpPath, cfg.MaxUploadMB, platform.VideoQualities),
+		platform.NewXMoviesForYouProvider(cfg.YtDlpPath, cfg.MaxUploadMB),
 		platform.NewSpotifyProvider(cfg.YtDlpPath, cfg.MaxUploadMB),
 	)
 
