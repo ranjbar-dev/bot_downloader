@@ -185,12 +185,17 @@ func (bot *Bot) handleChatMember(b *gotgbot.Bot, ctx *ext.Context) error {
 
 func (bot *Bot) handleMessage(b *gotgbot.Bot, ctx *ext.Context) error {
 	msg := ctx.EffectiveMessage
-	userID := ctx.EffectiveUser.Id
-
-	rawURL := urlRe.FindString(msg.Text)
-	if rawURL == "" {
-		return nil
+	for _, rawURL := range urlRe.FindAllString(msg.Text, -1) {
+		if err := bot.handleURL(b, ctx, rawURL); err != nil {
+			log.Println("handle link failed:", err)
+		}
 	}
+	return nil
+}
+
+func (bot *Bot) handleURL(b *gotgbot.Bot, ctx *ext.Context, rawURL string) error {
+	msg := ctx.EffectiveMessage
+	userID := ctx.EffectiveUser.Id
 
 	provider, err := bot.registry.Find(rawURL)
 	if err != nil {
@@ -263,7 +268,11 @@ func instagramKeyboard() gotgbot.InlineKeyboardMarkup {
 // process() can delete it once the content is sent. If the pool is full,
 // the status message is edited to a busy notice and the job is dropped.
 func (bot *Bot) enqueue(b *gotgbot.Bot, j job) error {
-	status, err := b.SendMessage(j.chatID, progressText(phaseQueued, 0), nil)
+	var status *gotgbot.Message
+	err := retryFlood(func() (err error) {
+		status, err = b.SendMessage(j.chatID, progressText(phaseQueued, 0), nil)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -559,14 +568,14 @@ func (bot *Bot) sendError(j job, text string) {
 			return
 		}
 	}
-	if _, err := j.b.SendMessage(j.chatID, text, nil); err != nil {
+	if err := retryFlood(func() error { _, err := j.b.SendMessage(j.chatID, text, nil); return err }); err != nil {
 		log.Println("send error message failed:", err)
 	}
 }
 
 func (bot *Bot) sendFiles(j job, files []platform.MediaFile) error {
 	if len(files) == 1 {
-		return bot.sendSingle(j, files[0])
+		return retryFlood(func() error { return bot.sendSingle(j, files[0]) })
 	}
 	return bot.sendGroup(j, files)
 }
@@ -619,7 +628,7 @@ func (bot *Bot) sendSingle(j job, f platform.MediaFile) error {
 	case platform.KindAudio:
 		_, err = j.b.SendAudio(j.chatID, input, &gotgbot.SendAudioOpts{Caption: caption})
 	default:
-		_, err = j.b.SendVideo(j.chatID, input, &gotgbot.SendVideoOpts{Caption: caption})
+		_, err = j.b.SendVideo(j.chatID, input, &gotgbot.SendVideoOpts{Caption: caption, SupportsStreaming: true})
 	}
 	return err
 }
@@ -636,37 +645,42 @@ func (bot *Bot) sendGroup(j job, files []platform.MediaFile) error {
 	}
 	for i := 0; i < len(files); i += chunkSize {
 		end := min(i+chunkSize, len(files))
-		chunk := files[i:end]
-
-		media := make([]gotgbot.InputMedia, 0, len(chunk))
-		cleanups := make([]func(), 0, len(chunk))
-		for idx, f := range chunk {
-			input, cleanup, err := bot.mediaInput(f.Path)
-			if err != nil {
-				runAll(cleanups)
-				return err
-			}
-			cleanups = append(cleanups, cleanup)
-
-			// Telegram renders only the first item's caption as the album caption.
-			itemCaption := ""
-			if i == 0 && idx == 0 {
-				itemCaption = caption
-			}
-			if f.Kind == platform.KindPhoto {
-				media = append(media, gotgbot.InputMediaPhoto{Media: input, Caption: itemCaption})
-			} else {
-				media = append(media, gotgbot.InputMediaVideo{Media: input, Caption: itemCaption})
-			}
-		}
-
-		_, err := j.b.SendMediaGroup(j.chatID, media, nil)
-		runAll(cleanups)
-		if err != nil {
+		first := i == 0
+		if err := retryFlood(func() error { return bot.sendChunk(j, files[i:end], first, caption) }); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sendChunk sends one album; it builds fresh inputs each call so a
+// flood-control retry doesn't resend already-consumed file readers.
+func (bot *Bot) sendChunk(j job, chunk []platform.MediaFile, first bool, caption string) error {
+	media := make([]gotgbot.InputMedia, 0, len(chunk))
+	cleanups := make([]func(), 0, len(chunk))
+	for idx, f := range chunk {
+		input, cleanup, err := bot.mediaInput(f.Path)
+		if err != nil {
+			runAll(cleanups)
+			return err
+		}
+		cleanups = append(cleanups, cleanup)
+
+		// Telegram renders only the first item's caption as the album caption.
+		itemCaption := ""
+		if first && idx == 0 {
+			itemCaption = caption
+		}
+		if f.Kind == platform.KindPhoto {
+			media = append(media, gotgbot.InputMediaPhoto{Media: input, Caption: itemCaption})
+		} else {
+			media = append(media, gotgbot.InputMediaVideo{Media: input, Caption: itemCaption, SupportsStreaming: true})
+		}
+	}
+
+	_, err := j.b.SendMediaGroup(j.chatID, media, nil)
+	runAll(cleanups)
+	return err
 }
 
 func runAll(cleanups []func()) {

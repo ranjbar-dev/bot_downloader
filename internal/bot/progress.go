@@ -70,6 +70,11 @@ func (t *statusTracker) loop() {
 }
 
 func (t *statusTracker) tick() {
+	// Cosmetic edits stand down while Telegram's flood timer runs, so they
+	// don't eat the budget the actual uploads need.
+	if flooded() {
+		return
+	}
 	t.mu.Lock()
 	if t.phase == phaseUploading && t.percent < 90 {
 		t.percent = min(90, t.percent+8+rand.Intn(13))
@@ -82,6 +87,7 @@ func (t *statusTracker) tick() {
 	t.mu.Unlock()
 
 	if _, _, err := t.j.b.EditMessageText(text, &gotgbot.EditMessageTextOpts{ChatId: t.j.chatID, MessageId: t.j.statusMsgID}); err != nil {
+		floodWait(err)
 		log.Println("edit progress message failed:", err)
 		return
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/url"
 	"os"
 	"os/exec"
@@ -271,6 +272,9 @@ func (p *YtDlpProvider) baseArgs(outTemplate, quality string) []string {
 		"--print", "after_move:filepath",
 		"--merge-output-format", "mp4",
 		"--concurrent-fragments", "4",
+		// yt-dlp's default silently skips fragments that fail after retries and
+		// still exits 0, handing back a video with holes in it.
+		"--abort-on-unavailable-fragments",
 		// ponytail: YouTube's web player now serves SABR-only formats that
 		// 403 on direct download (yt-dlp/yt-dlp#16729). tv/android clients
 		// dodge the 403 too but as of 2026-07 only expose progressive 360p;
@@ -328,7 +332,7 @@ func (p *YtDlpProvider) download(ctx context.Context, rawURL, destDir, quality s
 		if len(paths) == 0 {
 			return nil, fmt.Errorf("yt-dlp failed: %s", truncate(string(retryOut), 500))
 		}
-		return toMediaFiles(paths), nil
+		return toMediaFiles(ctx, paths), nil
 	}
 	if err != nil {
 		// ponytail: yt-dlp can exit non-zero on a harmless post-merge cleanup
@@ -336,7 +340,7 @@ func (p *YtDlpProvider) download(ctx context.Context, rawURL, destDir, quality s
 		// after the real output file was already written and printed - trust
 		// that print over the exit code if the file is actually there.
 		if paths := existingPaths(parsePrintedPaths(string(out))); len(paths) > 0 {
-			return toMediaFiles(paths), nil
+			return toMediaFiles(ctx, paths), nil
 		}
 		return nil, fmt.Errorf("yt-dlp failed: %w (%s)", err, truncate(string(out), 500))
 	}
@@ -352,7 +356,7 @@ func (p *YtDlpProvider) download(ctx context.Context, rawURL, destDir, quality s
 		}
 		return nil, fmt.Errorf("yt-dlp produced no output files")
 	}
-	return toMediaFiles(paths), nil
+	return toMediaFiles(ctx, paths), nil
 }
 
 // runYtDlpCommand streams yt-dlp's newline progress records while retaining
@@ -403,12 +407,32 @@ func scanCommandOutput(r io.Reader, dst *bytes.Buffer, report func(int), wg *syn
 	}
 }
 
-func toMediaFiles(paths []string) []MediaFile {
+func toMediaFiles(ctx context.Context, paths []string) []MediaFile {
 	files := make([]MediaFile, 0, len(paths))
 	for _, path := range paths {
+		if strings.EqualFold(filepath.Ext(path), ".mp4") {
+			if err := faststart(ctx, path); err != nil {
+				log.Printf("faststart remux failed, sending as-is [%s]: %v", path, err)
+			}
+		}
 		files = append(files, MediaFile{Path: path, Kind: KindFromExt(path)})
 	}
 	return files
+}
+
+// faststart remuxes an mp4 in place (stream copy, no re-encode) into a plain
+// moov-first file. Some sites serve fragmented MP4 (moof/mdat chunks with no
+// global sample index) that yt-dlp saves untouched; Telegram plays those but
+// can't seek in them.
+func faststart(ctx context.Context, path string) error {
+	tmp := path + ".faststart.mp4"
+	out, err := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-y", "-i", path,
+		"-c", "copy", "-movflags", "+faststart", tmp).CombinedOutput()
+	if err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("%w (%s)", err, truncate(string(out), 300))
+	}
+	return os.Rename(tmp, path)
 }
 
 func parsePrintedPaths(out string) []string {
