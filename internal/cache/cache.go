@@ -114,14 +114,15 @@ func (c *Cache) SweepLoop(stop <-chan struct{}) {
 	for {
 		select {
 		case <-ticker.C:
-			c.sweepOnce()
+			c.Sweep()
 		case <-stop:
 			return
 		}
 	}
 }
 
-func (c *Cache) sweepOnce() {
+// Sweep reclaims expired entries and partial downloads left by an interrupted job.
+func (c *Cache) Sweep() {
 	entries, err := os.ReadDir(c.dir)
 	if err != nil {
 		return

@@ -118,7 +118,7 @@ func (bot *Bot) Run() error {
 		return fmt.Errorf("new bot: %w", err)
 	}
 
-	bot.cache.EnforceCap()
+	bot.cache.Sweep()
 	for i := 0; i < bot.cfg.WorkerCount; i++ {
 		go bot.worker()
 	}

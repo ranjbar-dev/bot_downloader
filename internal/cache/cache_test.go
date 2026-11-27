@@ -112,3 +112,19 @@ func TestKeyedLockSerializesSameKey(t *testing.T) {
 		t.Fatal("second Lock never acquired after release")
 	}
 }
+
+func TestSweepAfterRestartRemovesIncompleteEntry(t *testing.T) {
+	root := t.TempDir()
+	c := New(root, time.Hour, 0)
+	dir, err := c.PrepareDir("interrupted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/clip.mp4.part", []byte("unfinished"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	New(root, time.Hour, 0).Sweep()
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("incomplete cache entry survived startup sweep: %v", err)
+	}
+}
