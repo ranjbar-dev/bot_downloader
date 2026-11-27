@@ -6,6 +6,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -117,6 +118,7 @@ func (bot *Bot) Run() error {
 		return fmt.Errorf("new bot: %w", err)
 	}
 
+	bot.cache.EnforceCap()
 	for i := 0; i < bot.cfg.WorkerCount; i++ {
 		go bot.worker()
 	}
@@ -466,6 +468,7 @@ func (bot *Bot) handleCheckJoin(b *gotgbot.Bot, ctx *ext.Context) error {
 func (bot *Bot) worker() {
 	for j := range bot.jobs {
 		bot.process(j)
+		bot.cache.EnforceCap()
 	}
 }
 
@@ -479,11 +482,14 @@ func (bot *Bot) process(j job) {
 	defer release()
 
 	files, hit := bot.cache.Lookup(key)
+	if hit && j.provider.Name() == "pornhub" && j.quality == "" && j.delivery != deliveryDirect {
+		hit = platform.CheckUploadSize(files, bot.cfg.MaxUploadMB) == nil
+	}
 	if !hit {
 		var err error
 		files, err = bot.download(j, key, tracker.setDownloadPercent)
 		if err != nil {
-			log.Printf("download failed [%s]: %v", j.provider.Name(), err)
+			log.Printf("download failed [%s %s]: %v", j.provider.Name(), key, err)
 			tracker.stop()
 			bot.sendError(j, "❌ Couldn't download that — post may be private, removed, or too large.")
 			return
@@ -505,8 +511,12 @@ func (bot *Bot) process(j job) {
 
 	tracker.setPhase(phaseUploading)
 	if err := bot.sendFiles(j, files); err != nil {
-		log.Println("send failed:", err)
+		log.Printf("send failed [%s %s]: %v", j.provider.Name(), key, err)
 		tracker.stop()
+		if errors.Is(err, platform.ErrUploadTooLarge) {
+			bot.sendError(j, fmt.Sprintf("❌ This file exceeds the %d MiB Telegram upload limit.", bot.cfg.MaxUploadMB))
+			return
+		}
 		bot.sendError(j, "❌ Downloaded it, but couldn't send it back — try again later.")
 		return
 	}
@@ -574,6 +584,9 @@ func (bot *Bot) sendError(j job, text string) {
 }
 
 func (bot *Bot) sendFiles(j job, files []platform.MediaFile) error {
+	if err := platform.CheckUploadSize(files, bot.cfg.MaxUploadMB); err != nil {
+		return err
+	}
 	if len(files) == 1 {
 		return retryFlood(func() error { return bot.sendSingle(j, files[0]) })
 	}

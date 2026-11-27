@@ -21,11 +21,11 @@ type Cache struct {
 	ttl      time.Duration
 	maxBytes int64 // 0 = unlimited
 	keys     keyedLock
+	capMu    sync.Mutex
 }
 
 // New creates a Cache rooted at dir. maxBytes caps total cache size (0 =
-// unlimited) - enforced by the sweeper, oldest entries evicted first, so
-// actual usage can transiently exceed the cap between sweeps.
+// unlimited). Oldest completed entries are evicted first.
 func New(dir string, ttl time.Duration, maxBytes int64) *Cache {
 	return &Cache{dir: dir, ttl: ttl, maxBytes: maxBytes}
 }
@@ -142,9 +142,7 @@ func (c *Cache) sweepOnce() {
 		release()
 	}
 
-	if c.maxBytes > 0 {
-		c.enforceCap()
-	}
+	c.EnforceCap()
 }
 
 type cacheEntry struct {
@@ -153,10 +151,14 @@ type cacheEntry struct {
 	size  int64
 }
 
-// enforceCap evicts complete entries oldest-first (by .done mtime) until
-// total size is back under maxBytes. In-progress downloads are skipped -
-// Lock blocks until any active download for that key finishes or aborts.
-func (c *Cache) enforceCap() {
+// EnforceCap evicts complete entries oldest-first after jobs and during a
+// sweep. Callers must not hold any key lock.
+func (c *Cache) EnforceCap() {
+	if c.maxBytes <= 0 {
+		return
+	}
+	c.capMu.Lock()
+	defer c.capMu.Unlock()
 	dirEntries, err := os.ReadDir(c.dir)
 	if err != nil {
 		return
@@ -187,6 +189,11 @@ func (c *Cache) enforceCap() {
 			break
 		}
 		release := c.keys.Lock(ce.key)
+		info, err := os.Stat(c.doneMarker(ce.key))
+		if err != nil || !info.ModTime().Equal(ce.mtime) {
+			release()
+			continue
+		}
 		if err := os.RemoveAll(c.dirFor(ce.key)); err != nil {
 			log.Println("cache: cap eviction failed:", err)
 		} else {

@@ -6,8 +6,10 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"os"
 )
 
 type MediaKind int
@@ -25,6 +27,24 @@ type MediaFile struct {
 	// non-empty — used for content (e.g. Instagram profile info) that needs
 	// its own client-facing text instead.
 	Caption string
+}
+
+var ErrUploadTooLarge = errors.New("file exceeds the upload limit")
+
+func CheckUploadSize(files []MediaFile, maxMB int) error {
+	if maxMB <= 0 {
+		return nil
+	}
+	for _, file := range files {
+		info, err := os.Stat(file.Path)
+		if err != nil {
+			return err
+		}
+		if info.Size() > int64(maxMB)<<20 {
+			return fmt.Errorf("%w: %s is %d bytes (limit %d MiB)", ErrUploadTooLarge, info.Name(), info.Size(), maxMB)
+		}
+	}
+	return nil
 }
 
 // Provider handles one source site. Match decides ownership of a URL;

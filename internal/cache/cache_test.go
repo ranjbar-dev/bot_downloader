@@ -69,7 +69,7 @@ func TestEnforceCapEvictsOldestFirst(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	put("new", "12345") // 5 bytes, total 10 bytes, still within cap
 
-	c.enforceCap()
+	c.EnforceCap()
 	if _, ok := c.Lookup("old"); !ok {
 		t.Fatal("expected 'old' to survive while under cap")
 	}
@@ -77,7 +77,7 @@ func TestEnforceCapEvictsOldestFirst(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	put("newest", "12345") // pushes total to 15 bytes, over the 10 byte cap
 
-	c.enforceCap()
+	c.EnforceCap()
 	if _, ok := c.Lookup("old"); ok {
 		t.Fatal("expected 'old' evicted first once over cap")
 	}

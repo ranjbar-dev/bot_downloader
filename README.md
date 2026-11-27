@@ -151,7 +151,7 @@ sudo systemctl restart igsave-bot
 ### Operational notes
 
 - **Cache location**: `/var/lib/igsave-bot/cache` by default (`CACHE_DIR`). It's the only directory the service can write to (`ReadWritePaths` in the unit) — if you change `CACHE_DIR`, update the unit file to match.
-- **Disk usage**: capped by `CACHE_MAX_MB` (default 10GB) — oldest entries are evicted first once exceeded, checked every sweep cycle (`max(CACHE_TTL_SECONDS/2, 1 minute)`). Usage can transiently run over the cap between sweeps, so leave headroom (see sizing section below).
+- **Disk usage**: the bot checks `CACHE_MAX_MB` at startup, after each job and during periodic sweeps. It evicts the oldest completed entries first. Allow space above the cap for each active download and its FFmpeg working copy.
 - **yt-dlp staleness**: the `igsave-bot-ytdlp-update.timer` runs `yt-dlp -U` weekly. If downloads start failing across the board (not just one post), run `sudo -u igsave-bot yt-dlp -U` manually first — it's the most common cause.
 - **Restarting**: `Restart=on-failure` in the unit means a crash auto-recovers; in-flight downloads at the moment of a restart are lost (not resumed), which is acceptable for personal use.
 

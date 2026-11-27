@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -295,6 +296,42 @@ func (p *YtDlpProvider) baseArgs(outTemplate, quality string) []string {
 // download shells out to yt-dlp with an argument slice — never a shell
 // string — so nothing in rawURL can break out into a shell command.
 func (p *YtDlpProvider) download(ctx context.Context, rawURL, destDir, quality string, report func(int)) ([]MediaFile, error) {
+	if p.name != "pornhub" || quality != "" || p.maxSizeMB <= 0 {
+		return p.downloadFormat(ctx, rawURL, destDir, quality, report)
+	}
+	// Progressive MP4 responses have a Content-Length. HLS sizes are estimates
+	// and the finished MP4 can exceed --max-filesize after remuxing.
+	destDir, err := filepath.Abs(destDir)
+	if err != nil {
+		return nil, err
+	}
+	limit := int64(p.maxSizeMB) << 20
+	for rank := 1; ; rank++ {
+		format := fmt.Sprintf("--compat-options manifest-filesize-approx -S res -f b.%d[filesize<=?%d][filesize_approx<=?%d] --print before_dl:[selected]", rank, limit, limit)
+		files, err := p.downloadFormat(ctx, rawURL, destDir, format, report)
+		if errors.Is(err, errSkippedFormat) {
+			continue // yt-dlp skipped a format after reading its Content-Length
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := CheckUploadSize(files, p.maxSizeMB); !errors.Is(err, ErrUploadTooLarge) {
+			return files, err
+		}
+		for _, file := range files {
+			if filepath.Dir(file.Path) != destDir {
+				return nil, fmt.Errorf("unexpected output outside download directory: %q", file.Path)
+			}
+			if err := os.Remove(file.Path); err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
+var errSkippedFormat = errors.New("yt-dlp skipped the selected format")
+
+func (p *YtDlpProvider) downloadFormat(ctx context.Context, rawURL, destDir, quality string, report func(int)) ([]MediaFile, error) {
 	outTemplate := filepath.Join(destDir, "%(id)s.%(ext)s")
 	args := append(p.baseArgs(outTemplate, quality), rawURL)
 	if report != nil {
@@ -352,6 +389,9 @@ func (p *YtDlpProvider) download(ctx context.Context, rawURL, destDir, quality s
 		// upfront — exceeds --max-filesize. It only logs why at -v, so the
 		// generic message is otherwise a dead end to debug.
 		if p.maxSizeMB > 0 {
+			if strings.Contains(string(out), "[selected]") {
+				return nil, errSkippedFormat
+			}
 			return nil, fmt.Errorf("yt-dlp produced no output files (likely exceeds --max-filesize %dM)", p.maxSizeMB)
 		}
 		return nil, fmt.Errorf("yt-dlp produced no output files")
@@ -394,9 +434,9 @@ func scanCommandOutput(r io.Reader, dst *bytes.Buffer, report func(int), wg *syn
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := scanner.Text()
-		dst.WriteString(line)
-		dst.WriteByte('\n')
 		if !strings.HasPrefix(line, "progress:") {
+			dst.WriteString(line)
+			dst.WriteByte('\n')
 			continue
 		}
 		value := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(line, "progress:"), "%"))
