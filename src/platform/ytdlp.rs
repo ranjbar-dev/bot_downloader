@@ -23,6 +23,9 @@ pub const SEARCH: &str = "ytsearch1:";
 /// YouTube sometimes answers a perfectly good request with 403, or asks for
 /// proof that nobody is a bot. Simply asking again often helps.
 const ATTEMPTS: usize = 3;
+/// With a proxy that changes its address after every refusal, more tries make
+/// sense: sites accept perhaps every second or third address.
+const ATTEMPTS_WITH_NEW_EXITS: usize = 7;
 /// Before asking again after the question about bots.
 const PAUSE: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_secs(4) };
 
@@ -31,28 +34,28 @@ const FITTING_ATTEMPTS: usize = 12;
 
 /// Downloads `address`, which may differ from the link the user sent.
 pub async fn fetch(request: &Request, address: &str, extra: &[String]) -> Result<Vec<Fetched>, FetchError> {
+    let proxy = request.proxy_renew_url.as_deref();
+    let attempts = if proxy.is_some() { ATTEMPTS_WITH_NEW_EXITS } else { ATTEMPTS };
     let mut last = Failure::default();
-    for attempt in 1..=ATTEMPTS {
+    for attempt in 1..=attempts {
+        let used = match proxy {
+            Some(proxy) => exit::current(proxy).await,
+            None => None,
+        };
         match run(request, address, extra, request.size_limit).await {
             Ok(files) => return Ok(files),
-            Err(failure) => {
-                let refused = failure.output.contains("not a bot");
-                let again = refused || failure.output.contains("HTTP Error 403");
-                last = failure;
-                if !again {
-                    break;
-                }
-                if refused && attempt < ATTEMPTS {
-                    match &request.proxy_renew_url {
-                        Some(address) => {
-                            if !exit::renew(address).await {
-                                break;
-                            }
-                        }
-                        None => tokio::time::sleep(PAUSE).await,
-                    }
-                }
+            Err(failure) => last = failure,
+        }
+        let doubted = last.output.contains("not a bot");
+        if attempt == attempts || !(doubted || last.output.contains("HTTP Error 403")) {
+            break;
+        }
+        if let Some(proxy) = proxy {
+            if !exit::replace(proxy, used.as_deref()).await {
+                break;
             }
+        } else if doubted {
+            tokio::time::sleep(PAUSE).await;
         }
     }
     Err(last.into_error(request.size_limit))
@@ -498,6 +501,40 @@ while [ $# -gt 0 ]; do [ "$1" = --output ] && OUT=$(dirname "$2"); ALL="$ALL $1"
         assert_eq!(error.kind, ErrorKind::NotFound);
         assert_eq!(error.detail, "ERROR: Video unavailable");
         assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 1);
+    }
+
+    /// Works only through the third address the proxy offers.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn changes_the_exit_until_the_file_comes() {
+        use axum::routing::get;
+        let dir = tempfile::tempdir().unwrap();
+        let exits = dir.path().join("exit");
+        std::fs::write(&exits, "1").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://{}/", listener.local_addr().unwrap());
+        let (now, next) = (exits.clone(), exits.clone());
+        let answer = |number: u32| format!(r#"{{"accepted": true, "address": "{number}"}}"#);
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap().trim().parse::<u32>().unwrap();
+        let app = axum::Router::new().route(
+            "/",
+            get(move || async move { answer(read(&now)) }).post(move |body: String| async move {
+                let number = read(&next);
+                assert_eq!(body, format!(r#"{{"address":"{number}"}}"#));
+                std::fs::write(&next, (number + 1).to_string()).unwrap();
+                answer(number + 1)
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let script = format!(
+            "{REPORT}\ncase $(cat '{}') in 1) echo 'ERROR: not a bot' >&2; exit 1 ;; 2) echo 'ERROR: HTTP Error 403' >&2; \
+             exit 1 ;; esac\necho data > $OUT/001-a.mp4\nreport $OUT/001-a.mp4",
+            exits.display()
+        );
+        let mut request = request_with(dir.path(), &script);
+        request.proxy_renew_url = Some(proxy);
+        assert_eq!(fetch(&request, "https://example.org/clip", &[]).await.unwrap().len(), 1);
+        assert_eq!(std::fs::read_to_string(&exits).unwrap(), "3");
     }
 
     #[cfg(unix)]

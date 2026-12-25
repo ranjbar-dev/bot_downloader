@@ -1229,7 +1229,7 @@ function axisTicks(max, base = 10, count = 4) {
   if (max <= 0) return [0, 1];
   const rough = max / count;
   const unit = base ** Math.floor(Math.log(rough) / Math.log(base));
-  const steps = base === 1024 ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1024] : [1, 2, 5, 10];
+  const steps = base === 1024 ? [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024] : [1, 2, 5, 10];
   const step = Math.max(1, steps.find((factor) => factor * unit >= rough) * unit);
   const ticks = [];
   for (let value = 0; value < max + step; value += step) ticks.push(value);
