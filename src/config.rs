@@ -28,6 +28,8 @@ pub struct Config {
     pub bot_token: Option<String>,
     pub gate_channel: Option<i64>,
     pub gate_invite_link: Option<String>,
+    /// Asked for another exit address when a site refuses the proxy's current one.
+    pub proxy_renew_url: Option<String>,
     /// Overrides for tests and unusual installations.
     pub ytdlp_path: Option<PathBuf>,
     pub web_dir: Option<PathBuf>,
@@ -70,6 +72,7 @@ impl Config {
             bot_token: get("BOT_TOKEN"),
             gate_channel,
             gate_invite_link: get("GATE_INVITE_LINK"),
+            proxy_renew_url: get("PROXY_RENEW_URL"),
             ytdlp_path: get("YTDLP_PATH").map(PathBuf::from),
             web_dir: get("WEB_DIR").map(PathBuf::from),
         })

@@ -11,6 +11,7 @@ pub mod cli;
 pub mod config;
 pub mod cookies;
 pub mod engine;
+pub mod exit;
 pub mod links;
 pub mod logs;
 pub mod maintenance;

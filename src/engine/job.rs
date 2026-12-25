@@ -240,6 +240,7 @@ async fn download(app: &Arc<App>, job: &JobRow, progress: &Arc<Progress>) -> Res
         ytdlp_cache: app.config.data_dir.join("yt-dlp-cache"),
         web: WebClient::new(proxy.as_deref()).map_err(|error| anyhow::anyhow!("web client: {error}"))?,
         cookies: app.cookies.copy_for_job(site.access_name(), &work_dir.path).await?,
+        proxy_renew_url: app.config.proxy_renew_url.clone().filter(|_| proxy.is_some()),
         proxy,
         items: site.items(),
         telegram_limit: app.telegram_limit(&settings),

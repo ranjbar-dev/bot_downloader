@@ -1,10 +1,12 @@
 //! Downloads through the yt-dlp program.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Deserialize;
 
 use super::{ErrorKind, FetchError, Fetched, Request, Transfer};
+use crate::exit;
 use crate::media::MediaKind;
 use crate::process::{self, Args};
 use crate::util::tail;
@@ -18,9 +20,11 @@ const LIST: &str = "IGSAVE-LIST ";
 /// In front of words to search for on YouTube; yields the first result.
 pub const SEARCH: &str = "ytsearch1:";
 
-/// YouTube sometimes answers a perfectly good request with 403; simply asking
-/// again helps.
+/// YouTube sometimes answers a perfectly good request with 403, or asks for
+/// proof that nobody is a bot. Simply asking again often helps.
 const ATTEMPTS: usize = 3;
+/// Before asking again after the question about bots.
+const PAUSE: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_secs(4) };
 
 /// Versions of a video to try until one fits into a Telegram upload.
 const FITTING_ATTEMPTS: usize = 12;
@@ -28,14 +32,25 @@ const FITTING_ATTEMPTS: usize = 12;
 /// Downloads `address`, which may differ from the link the user sent.
 pub async fn fetch(request: &Request, address: &str, extra: &[String]) -> Result<Vec<Fetched>, FetchError> {
     let mut last = Failure::default();
-    for _ in 0..ATTEMPTS {
+    for attempt in 1..=ATTEMPTS {
         match run(request, address, extra, request.size_limit).await {
             Ok(files) => return Ok(files),
             Err(failure) => {
-                let again = failure.output.contains("HTTP Error 403");
+                let refused = failure.output.contains("not a bot");
+                let again = refused || failure.output.contains("HTTP Error 403");
                 last = failure;
                 if !again {
                     break;
+                }
+                if refused && attempt < ATTEMPTS {
+                    match &request.proxy_renew_url {
+                        Some(address) => {
+                            if !exit::renew(address).await {
+                                break;
+                            }
+                        }
+                        None => tokio::time::sleep(PAUSE).await,
+                    }
                 }
             }
         }
@@ -345,6 +360,7 @@ pub mod tests {
             web: WebClient::new(None).unwrap(),
             cookies: None,
             proxy: None,
+            proxy_renew_url: None,
             items: 1,
             telegram_limit: 1 << 20,
             size_limit: 10 << 20,
@@ -461,11 +477,17 @@ while [ $# -gt 0 ]; do [ "$1" = --output ] && OUT=$(dirname "$2"); ALL="$ALL $1"
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn retries_403_but_nothing_else() {
+    async fn retries_refusals_but_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
         let count = dir.path().join("count");
         let script = |error: &str| format!("echo x >> '{}'\necho 'ERROR: {error}' >&2\nexit 1", count.display());
         let request = request_with(dir.path(), &script("unable to download video data: HTTP Error 403: Forbidden"));
+        let error = fetch(&request, "https://example.org/clip", &[]).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Blocked);
+        assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 3);
+
+        std::fs::remove_file(&count).unwrap();
+        let request = request_with(dir.path(), &script("Sign in to confirm you’re not a bot."));
         let error = fetch(&request, "https://example.org/clip", &[]).await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Blocked);
         assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 3);

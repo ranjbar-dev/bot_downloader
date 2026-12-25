@@ -277,6 +277,8 @@ pub struct Request {
     /// A cookies.txt of an account on this site.
     pub cookies: Option<PathBuf>,
     pub proxy: Option<String>,
+    /// Where to ask for another exit address of the proxy.
+    pub proxy_renew_url: Option<String>,
     /// More files than this mean that it isn't one post.
     pub items: u32,
     /// What still fits into a Telegram upload.
