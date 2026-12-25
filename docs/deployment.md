@@ -1,37 +1,103 @@
-# Deployment (VPS, systemd)
+# Deployment
 
-Source: SPEC.md §12. Full install steps in `README.md` → "Deploying to production."
+Written for Debian 13; Ubuntu works the same way.
 
-Unit files are committed at the repo root: `igsave-bot.service`, `igsave-bot-ytdlp-update.service` + `.timer`.
+## Build
 
-```ini
-# igsave-bot.service
-[Unit]
-Description=igsave-bot
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-EnvironmentFile=/opt/igsave-bot/config.env
-ExecStart=/opt/igsave-bot/igsave-bot
-Restart=on-failure
-RestartSec=5
-User=igsave-bot
-Group=igsave-bot
-NoNewPrivileges=true
-ProtectSystem=strict
-ReadWritePaths=/var/lib/igsave-bot
-PrivateTmp=true
-MemoryMax=700M
-
-[Install]
-WantedBy=multi-user.target
+```bash
+sudo apt install build-essential        # for SQLite and the TLS library
+cargo build --release                   # Rust 1.90 or newer
 ```
 
-- Run as a dedicated non-root user (`useradd -r igsave-bot`).
-- `CACHE_DIR` (default `/var/lib/igsave-bot/cache`) must be under the unit's `ReadWritePaths` — it's the only directory the bot writes to at runtime.
-- `MemoryMax=700M` in the unit caps the bot + its yt-dlp/ffmpeg children (systemd puts forked children in the same cgroup) so a runaway job crashes only this service, not the whole VPS via the kernel OOM killer. Sized for a 1GB-RAM box (README has the full small-VPS sizing guide); raise or remove on a bigger box.
-- `igsave-bot-ytdlp-update.timer` runs `yt-dlp -U` weekly — mitigates the extractor-breakage risk in [limitations.md](limitations.md). Enable both the `.service` and `.timer`.
-- Logs via `journalctl -u igsave-bot`.
-- Optional second unit, `telegram-bot-api.service`: a self-hosted Bot API server that raises the 50MB upload cap to ~2GB. Runs as the same `igsave-bot` user (it reads media out of `CACHE_DIR` by path), binds to `127.0.0.1:8081` only, and needs a one-time `logOut` against api.telegram.org before Telegram will let it serve the bot. Full runbook including the source build: README → "Local Bot API server". Behavior details: [concurrency-limits.md](concurrency-limits.md) §9.
+The program is `target/release/igsave`. It needs nothing else to run, but it calls
+**ffmpeg** and, through yt-dlp, **deno**. The installer gets both. It downloads
+yt-dlp by itself on the first start and updates it every day.
+
+## Telegram's Bot API server
+
+The public Bot API takes files up to 50 MB. Your own copy of the server takes
+2000 MB and reads them directly from the disk. Without one, leave `BOT_API_URL` out
+and skip this part.
+
+1. Build [tdlib/telegram-bot-api](https://github.com/tdlib/telegram-bot-api) and
+   install the program as `/usr/local/bin/telegram-bot-api`.
+2. Create its user: `useradd --system --shell /usr/sbin/nologin telegram-bot-api`
+3. Get `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org) and
+   write them to `/etc/telegram-bot-api.env` (mode 0600) as `TELEGRAM_API_ID=…` and
+   `TELEGRAM_API_HASH=…`.
+4. Install `deploy/telegram-bot-api.service`. Its user is in the group `igsave`, so
+   it can read the downloads and nothing else.
+
+A bot belongs to one server at a time. Coming from the public server, log out there
+once: `curl https://api.telegram.org/bot<token>/logOut`. Coming from another own
+server, stop the bot there first and call `close` on that server:
+`curl http://127.0.0.1:8081/bot<token>/close`.
+
+## Install
+
+```bash
+sudo deploy/install.sh --prepare target/release/igsave
+sudo nano /etc/igsave/igsave.env                            # see settings.md
+sudo runuser -u igsave -- igsave admin set-password admin   # then Ctrl+D
+sudo systemctl enable --now igsave
+curl http://127.0.0.1:8090/healthz                          # {"status":"ok",…}
+```
+
+Commands of `igsave` have to run as the service user. As root they would create
+files the service can't open, so the program refuses.
+
+## Web server
+
+`deploy/nginx-bot.ranjbar.dev.conf` is a complete example. What matters if you use
+something else:
+
+- Forward everything to `127.0.0.1:8090`.
+- Set `X-Forwarded-For` to the visitor's address; don't add to what they sent.
+- Don't buffer `/d/` and `/api/admin/events`, and allow them to take an hour.
+- HTTPS is required: the login cookie isn't accepted without it.
+- Don't put a caching proxy like Cloudflare in front of `/d/`. Its free plans don't
+  allow large files.
+
+The bot has to be an **admin of the gate channel**, otherwise Telegram doesn't
+report who joins and leaves. To find a channel's id, forward one of its messages
+to [@RawDataBot](https://t.me/RawDataBot).
+
+## Update
+
+```bash
+git pull && cargo build --release
+sudo deploy/install.sh target/release/igsave
+```
+
+The installer stops the bot (running downloads go back into the queue), copies the
+database, swaps the program and waits until the new version reports that it's
+healthy. If it doesn't within a minute, the old program and the old database come
+back. The last ten copies stay in `/var/lib/igsave/backups`.
+
+## Backup and restore
+
+`/var/lib/igsave/igsave.db` and `/etc/igsave/igsave.env` are all that matters;
+downloads are gone after two hours anyway. While the bot is running, use SQLite's
+own copy function: `sqlite3 igsave.db ".backup /path/copy.db"`. To restore, stop the
+service, put the copy in place of `igsave.db`, delete `igsave.db-wal` and
+`igsave.db-shm`, and start again.
+
+## Moving from the Go version
+
+1. Prepare the new server as above, but don't start igsave yet.
+2. Use the values from the old `config.env`: `BOT_TOKEN` and `GATE_CHANNEL` stay,
+   `GATE_CHANNEL_INVITE_LINK` is now `GATE_INVITE_LINK`. All other old settings are in
+   the dashboard now.
+3. Stop the old bot, so that only one program uses the token, and call `close` on
+   its Bot API server (see above; it answers with an error during the first ten
+   minutes after the bot started there).
+4. Copy the old `members.db` over and take it in:
+   `runuser -u igsave -- igsave import-members members.db`
+5. Start igsave. Messages people sent in the meantime are answered now.
+
+## Watching it
+
+`journalctl -u igsave -f` and the Logs page show the same lines. `/healthz` answers
+200 as long as the program and its database work; it says nothing about Telegram,
+because a restart wouldn't fix that. The dashboard shows the state of the bot, the
+Bot API server and yt-dlp.

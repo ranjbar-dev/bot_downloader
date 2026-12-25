@@ -1,0 +1,50 @@
+# Telegram's own Bot API server, built from
+# https://github.com/tdlib/telegram-bot-api. It lifts the upload limit from
+# 50 MB to 2000 MB and takes files by path, without copying them.
+#
+# /etc/telegram-bot-api.env holds TELEGRAM_API_ID and TELEGRAM_API_HASH from
+# https://my.telegram.org (root:root, mode 0600).
+
+[Unit]
+Description=Telegram Bot API server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=telegram-bot-api
+Group=telegram-bot-api
+# Lets it read the downloads. It can't open anything else of igsave: the
+# database, cookies and scratch space are for igsave alone.
+SupplementaryGroups=igsave
+EnvironmentFile=/etc/telegram-bot-api.env
+# The only protection of this server is the bot token in the address, so it
+# must never be reachable from outside.
+ExecStart=/usr/local/bin/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 \
+    --dir=/var/lib/telegram-bot-api --temp-dir=/var/lib/telegram-bot-api/tmp --verbosity=1
+StateDirectory=telegram-bot-api telegram-bot-api/tmp
+StateDirectoryMode=0700
+
+# It keeps the memory of finished uploads (tdlib/telegram-bot-api#514). The
+# limit turns that into a quick restart; igsave waits and sends again.
+Restart=always
+RestartSec=3
+MemoryMax=1500M
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

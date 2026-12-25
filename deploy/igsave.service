@@ -1,0 +1,63 @@
+[Unit]
+Description=igsave: Telegram downloader bot, direct links and dashboard
+Documentation=https://github.com/ranjbar-dev/bot_downloader
+After=network-online.target telegram-bot-api.service
+Wants=network-online.target telegram-bot-api.service
+
+[Service]
+Type=exec
+User=igsave
+Group=igsave
+EnvironmentFile=/etc/igsave/igsave.env
+# yt-dlp looks for ffmpeg and deno here.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/igsave run
+Restart=always
+RestartSec=5
+
+# Uploads get 20 seconds to finish, downloads go back into the queue.
+KillMode=mixed
+TimeoutStopSec=45
+
+# Files are readable for the group, because the Bot API server reads them.
+UMask=0027
+
+# A runaway download may only take down this service, not the machine.
+MemoryHigh=2500M
+MemoryMax=3G
+TasksMax=1000
+CPUWeight=60
+IOWeight=60
+
+# Links come from strangers and go to yt-dlp and ffmpeg, so this service gets
+# nothing it doesn't need: it can write to one directory and has no privileges.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/igsave
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Left out on purpose:
+# - MemoryDenyWriteExecute: deno compiles JavaScript in memory for yt-dlp.
+# - RestrictSUIDSGID: download directories have the setgid bit, so everything
+#   in them belongs to the group the Bot API server is in.
+
+[Install]
+WantedBy=multi-user.target
