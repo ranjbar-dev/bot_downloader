@@ -1,5 +1,11 @@
-//! igsave: Telegram downloader bot, direct links and admin dashboard in one binary.
+use std::process::ExitCode;
 
-fn main() {
-    println!("igsave {}", env!("CARGO_PKG_VERSION"));
+fn main() -> ExitCode {
+    match igsave::cli::main(std::env::args_os().skip(1)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("igsave: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
 }

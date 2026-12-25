@@ -8,22 +8,21 @@ publish = false
 
 [dependencies]
 anyhow = "1"
-arc-swap = "1"
-argon2 = { version = "0.6", features = ["std"] }
+argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 base64 = "0.23"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
+httpdate = "1"
 nix = { version = "0.32", features = ["fs", "process", "signal", "user"] }
 percent-encoding = "2"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "multipart", "stream", "gzip", "brotli", "deflate"] }
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }
@@ -32,7 +31,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["a
 url = "2"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 tempfile = "3"
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
 
 [profile.release]
 lto = "thin"
@@ -43,5 +47,15 @@ strip = "symbols"
 unsafe_code = "forbid"
 
 [lints.clippy]
+pedantic = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 expect_used = "warn"
+assert_is_empty = "allow"
+doc_markdown = "allow"
+items_after_statements = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+struct_field_names = "allow"
+too_many_lines = "allow"
