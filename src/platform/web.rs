@@ -259,7 +259,7 @@ mod tests {
         ] {
             assert!(!is_public(address.parse().unwrap()), "{address}");
         }
-        for address in ["1.1.1.1", "46.225.64.213", "2606:4700:4700::1111", "::ffff:8.8.8.8"] {
+        for address in ["1.1.1.1", "8.8.4.4", "2606:4700:4700::1111", "::ffff:8.8.8.8"] {
             assert!(is_public(address.parse().unwrap()), "{address}");
         }
     }
