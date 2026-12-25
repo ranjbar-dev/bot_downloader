@@ -15,13 +15,7 @@ const MARKER: &str = "window.initials=";
 pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
     let page = request.web.get(&request.url).text().await.map_err(|error| error.during("video page"));
     match page.and_then(|page| parse_page(&page)) {
-        Ok(video) => {
-            let mut files = ytdlp::fetch(request, &video.address, &[]).await?;
-            for file in &mut files {
-                file.title.clone_from(&video.title);
-            }
-            Ok(files)
-        }
+        Ok(video) => ytdlp::fetch_titled(request, &video.address, &[], video.title).await,
         // The site changes back and forth; at times yt-dlp's own support works.
         Err(error) => {
             debug!(%error, "couldn't use the page, leaving it to yt-dlp");

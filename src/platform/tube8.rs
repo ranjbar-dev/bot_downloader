@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use super::instagram::meta;
+use super::html::meta;
 use super::web::WebClient;
 use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
 
@@ -15,11 +15,7 @@ pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
     let address = find_video(&request.web, &request.url, &page).await?;
     let extra = ["--referer".to_owned(), request.url.clone()];
     let title = meta(&page, "og:title");
-    let mut files = ytdlp::fetch(request, &address, &extra).await?;
-    for file in &mut files {
-        file.title.clone_from(&title);
-    }
-    Ok(files)
+    ytdlp::fetch_titled(request, &address, &extra, title).await
 }
 
 #[derive(Debug, Deserialize)]

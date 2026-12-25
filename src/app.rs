@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use tokio::net::TcpListener;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
@@ -95,24 +96,24 @@ impl App {
             error!(%error, "can't tidy up old downloads");
         }
 
-        let parts = [
-            tokio::spawn(Engine::run(self.clone())),
-            tokio::spawn(Telegram::run(self.clone())),
-            tokio::spawn(Broadcaster::run(self.clone())),
-            tokio::spawn(maintenance::run(self.clone())),
-        ];
+        let mut parts = JoinSet::new();
+        parts.spawn(Engine::run(self.clone()));
+        parts.spawn(Telegram::run(self.clone()));
+        parts.spawn(Broadcaster::run(self.clone()));
+        parts.spawn(maintenance::run(self.clone()));
         let mut server = tokio::spawn(web::serve(self.clone(), listener));
 
         let result = tokio::select! {
             stopped = stop => stopped,
             ended = &mut server => ended.context("the web server crashed").and_then(|result| result),
+            // None of these ever ends by itself. Better to start over than to
+            // go on without one of them.
+            _ = parts.join_next() => Err(anyhow::anyhow!("a part of the program crashed")),
         };
         info!("stopping");
         self.shutdown.cancel();
         let wind_down = async {
-            for part in parts {
-                let _ = part.await;
-            }
+            while parts.join_next().await.is_some() {}
             if !server.is_finished() {
                 let _ = server.await;
             }

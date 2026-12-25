@@ -9,9 +9,10 @@ use regex::{Captures, Regex};
 use serde::Deserialize;
 use url::Url;
 
-use super::instagram::meta;
+use super::html::meta;
 use super::web::WebClient;
 use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
+use crate::util::pattern;
 
 /// MixDrop ties a file address to the browser name that asked for it, so the
 /// page and the download must use the same one.
@@ -27,12 +28,7 @@ pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
             None => return Err(FetchError::new(ErrorKind::Unsupported, "no player and no MixDrop copy on the page")),
         },
     };
-    let title = meta(&page, "og:title");
-    let mut files = ytdlp::fetch(request, &address, &extra).await?;
-    for file in &mut files {
-        file.title.clone_from(&title);
-    }
-    Ok(files)
+    ytdlp::fetch_titled(request, &address, &extra, meta(&page, "og:title")).await
 }
 
 /// Asks the site for the playlist, like its own player does.
@@ -75,47 +71,41 @@ async fn mixdrop(web: &WebClient, host: &str, id: &str) -> Result<(String, Vec<S
     Ok((address, extra.map(str::to_owned).to_vec()))
 }
 
-fn regex(cell: &'static LazyLock<Option<Regex>>) -> Option<&'static Regex> {
-    cell.as_ref()
-}
-
 fn parse_page(page: &str) -> Option<(String, String)> {
-    static ID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"const videoId = "(\d+)""#).ok());
-    static TARGET: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"const target = "([\w-]+)""#).ok());
-    let id = regex(&ID)?.captures(page)?;
-    let target = regex(&TARGET)?.captures(page)?;
+    static ID: LazyLock<Regex> = LazyLock::new(|| pattern(r#"const videoId = "(\d+)""#));
+    static TARGET: LazyLock<Regex> = LazyLock::new(|| pattern(r#"const target = "([\w-]+)""#));
+    let id = ID.captures(page)?;
+    let target = TARGET.captures(page)?;
     Some((id[1].to_owned(), target[1].to_owned()))
 }
 
 /// MixDrop changes its address often: mixdrop.ag, mxdrop.click, mixdrp.to...
 fn parse_mixdrop_link(page: &str) -> Option<(String, String)> {
-    static LINK: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"https?://([\w.-]*mi?xdro?p[\w.-]*)/[fe]/(\w+)").ok());
-    let link = regex(&LINK)?.captures(page)?;
+    static LINK: LazyLock<Regex> = LazyLock::new(|| pattern(r"https?://([\w.-]*mi?xdro?p[\w.-]*)/[fe]/(\w+)"));
+    let link = LINK.captures(page)?;
     Some((link[1].to_owned(), link[2].to_owned()))
 }
 
 fn parse_mixdrop_page(page: &str) -> Option<String> {
-    static ADDRESS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"MDCore\.wurl="([^"]+)""#).ok());
+    static ADDRESS: LazyLock<Regex> = LazyLock::new(|| pattern(r#"MDCore\.wurl="([^"]+)""#));
     let script = unpack(page);
-    let address = regex(&ADDRESS)?.captures(&script)?[1].to_owned();
+    let address = ADDRESS.captures(&script)?[1].to_owned();
     Some(if address.starts_with("//") { format!("https:{address}") } else { address })
 }
 
 /// Undoes the common "p,a,c,k,e,r" script packing: every word in the packed
 /// text is a number that stands for an entry in a word list.
 fn unpack(page: &str) -> String {
-    static PACKED: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"\}\('(.*?)',(\d+),\d+,'(.*?)'\.split\('\|'\)").ok());
-    static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\b\w+\b").ok());
+    static PACKED: LazyLock<Regex> = LazyLock::new(|| pattern(r"\}\('(.*?)',(\d+),\d+,'(.*?)'\.split\('\|'\)"));
+    static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b\w+\b"));
     const DIGITS: &str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-    let (Some(packed), Some(word)) = (regex(&PACKED).and_then(|packed| packed.captures(page)), regex(&WORD)) else {
+    let Some(packed) = PACKED.captures(page) else {
         return page.to_owned();
     };
     let base: usize = packed[2].parse().unwrap_or(0);
     let words: Vec<_> = packed[3].split('|').collect();
-    word.replace_all(&packed[1], |found: &Captures<'_>| {
+    WORD.replace_all(&packed[1], |found: &Captures<'_>| {
         let number = found[0].chars().try_fold(0_usize, |number, letter| {
             let digit = DIGITS.find(letter).filter(|digit| *digit < base)?;
             number.checked_mul(base)?.checked_add(digit)

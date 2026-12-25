@@ -7,9 +7,10 @@ use regex::Regex;
 use serde_json::Value;
 use url::Url;
 
+use super::html::meta;
 use super::web::WebClient;
 use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
-use crate::util::human_count;
+use crate::util::{human_count, pattern};
 
 /// First parts of an address that are sections of the site, not people.
 const SECTIONS: &[&str] = &[
@@ -144,59 +145,20 @@ fn parse_api(answer: &Value) -> Option<Card> {
     Some(Card { picture, title: format!("{name} (@{username})"), caption })
 }
 
-/// Content of `<meta property="..." content="...">`.
-pub fn meta(page: &str, property: &str) -> Option<String> {
-    static TAG: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]*)""#).ok());
-    TAG.as_ref()?
-        .captures_iter(page)
-        .find(|tag| &tag[1] == property)
-        .map(|tag| unescape_html(&tag[2]))
-        .filter(|content| !content.trim().is_empty())
-}
-
 /// "146K Followers, 200 Following, 88 Posts - See Instagram photos and videos
 /// from Jane Doe (@janedoe)" becomes a card; anything else stays as it is.
 fn caption(description: &str) -> String {
-    static FORMAT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(
+    static FORMAT: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(
             r"^([\d.,KMkm]+) Followers, ([\d.,KMkm]+) Following, ([\d.,KMkm]+) Posts - See Instagram photos and videos from (.+) \(@[^)]+\)$",
         )
-        .ok()
     });
-    match FORMAT.as_ref().and_then(|format| format.captures(description)) {
+    match FORMAT.captures(description) {
         Some(part) => {
             format!("👤 {}\n👥 {} Followers · {} Following · {} Posts", &part[4], &part[1], &part[2], &part[3])
         }
         None => description.to_owned(),
     }
-}
-
-/// The few entities that occur in page metadata.
-pub fn unescape_html(text: &str) -> String {
-    static ENTITY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"&(#x?[0-9a-fA-F]+|[a-zA-Z]+);").ok());
-    let Some(entity) = ENTITY.as_ref() else {
-        return text.to_owned();
-    };
-    entity
-        .replace_all(text, |found: &regex::Captures<'_>| {
-            let name = &found[1];
-            let code = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")).map_or_else(
-                || name.strip_prefix('#').and_then(|digits| digits.parse().ok()),
-                |digits| u32::from_str_radix(digits, 16).ok(),
-            );
-            match (name, code.and_then(char::from_u32)) {
-                (_, Some(letter)) => letter.to_string(),
-                ("amp", _) => "&".to_owned(),
-                ("lt", _) => "<".to_owned(),
-                ("gt", _) => ">".to_owned(),
-                ("quot", _) => "\"".to_owned(),
-                ("apos", _) => "'".to_owned(),
-                ("nbsp", _) => " ".to_owned(),
-                _ => found[0].to_owned(),
-            }
-        })
-        .into_owned()
 }
 
 /// Turns a cookies.txt file into a Cookie header for one site.
@@ -246,16 +208,6 @@ mod tests {
             "👤 Jane Doe\n👥 146K Followers · 200 Following · 88 Posts"
         );
         assert_eq!(caption("unparseable text"), "unparseable text");
-    }
-
-    #[test]
-    fn reads_page_metadata() {
-        let page = r#"<meta property="og:image" content="https://example.com/pic.jpg"><meta property="og:description" content="hi &amp; bye"><meta name="author" content="&#x1F600;&#39;">"#;
-        assert_eq!(meta(page, "og:image").as_deref(), Some("https://example.com/pic.jpg"));
-        assert_eq!(meta(page, "og:description").as_deref(), Some("hi & bye"));
-        assert_eq!(meta(page, "author").as_deref(), Some("😀'"));
-        assert_eq!(meta(page, "og:video"), None);
-        assert_eq!(unescape_html("a &unknown; b"), "a &unknown; b");
     }
 
     #[test]

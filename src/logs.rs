@@ -15,7 +15,7 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 
-use crate::util::now;
+use crate::util::{now, pattern};
 
 const KEEP: usize = 2000;
 
@@ -105,26 +105,13 @@ impl Visit for Text {
 }
 
 fn without_secrets(text: &str) -> String {
-    static SECRETS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
-        [
-            // Bot tokens, also right after "/bot" in an address.
-            (r"\d{6,}:[A-Za-z0-9_-]{30,}", "[bot token]"),
-            // https://user:password@host
-            (r"://[^/\s:@]+:[^/\s@]+@", "://[login]@"),
-        ]
-        .into_iter()
-        .filter_map(|(pattern, replacement)| Some((Regex::new(pattern).ok()?, replacement)))
-        .collect()
-    });
-    let mut text = text.to_owned();
-    for (pattern, replacement) in SECRETS.iter() {
-        if pattern.is_match(&text) {
-            text = pattern.replace_all(&text, *replacement).into_owned();
-        }
-    }
-    text
+    // Bot tokens, also right after "/bot" in an address.
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| pattern(r"\d{6,}:[A-Za-z0-9_-]{30,}"));
+    // https://user:password@host
+    static LOGIN: LazyLock<Regex> = LazyLock::new(|| pattern(r"://[^/\s:@]+:[^/\s@]+@"));
+    let text = TOKEN.replace_all(text, "[bot token]");
+    LOGIN.replace_all(&text, "://[login]@").into_owned()
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

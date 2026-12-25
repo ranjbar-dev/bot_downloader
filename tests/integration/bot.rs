@@ -267,6 +267,21 @@ async fn waiting_and_running_jobs_survive_a_restart() {
     assert!(std::fs::read_dir(bot.data("work")).unwrap().next().is_none(), "scratch space is empty");
 }
 
+/// Cutting off an upload would mean sending the file a second time later.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_waits_for_an_upload() {
+    let mut bot = Bot::start(ONE_VIDEO).await;
+    bot.without_gate().await;
+    bot.telegram.set_upload_time(Duration::from_secs(3));
+    bot.telegram.says(USER, 1, LINK);
+    bot.telegram.wait_for("sendVideo", |_| true).await;
+    bot.stop().await;
+    assert_eq!(bot.app.db.job(1).await.unwrap().unwrap().state, JobState::Done);
+    let bot = bot.restart(ONE_VIDEO).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(bot.telegram.calls("sendVideo").len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn trouble_with_telegram() {
     let bot = Bot::start(ONE_VIDEO).await;

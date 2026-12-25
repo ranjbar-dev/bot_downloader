@@ -39,6 +39,23 @@ pub async fn fetch(request: &Request, address: &str, extra: &[String]) -> Result
     Err(last.into_error(request.size_limit))
 }
 
+/// Like [`fetch`], for modules that know the title better than yt-dlp does from
+/// a bare file address.
+pub async fn fetch_titled(
+    request: &Request,
+    address: &str,
+    extra: &[String],
+    title: Option<String>,
+) -> Result<Vec<Fetched>, FetchError> {
+    let mut files = fetch(request, address, extra).await?;
+    if title.is_some() {
+        for file in &mut files {
+            file.title.clone_from(&title);
+        }
+    }
+    Ok(files)
+}
+
 /// Pornhub offers the same video in several complete versions. This takes the
 /// best one that still fits into a Telegram upload. Sizes are often only
 /// estimates, so a version can turn out too big and the next one gets its turn.

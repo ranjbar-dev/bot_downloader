@@ -6,29 +6,23 @@ use std::sync::LazyLock;
 use regex::Regex;
 use url::Url;
 
-use super::instagram::{meta, unescape_html};
+use super::html::{meta, unescape};
 use super::{FetchError, Fetched, Request, ytdlp};
+use crate::util::pattern;
 
 pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
     let page = request.web.get(&request.url).text().await.map_err(|error| error.during("video page"))?;
     let title = meta(&page, "og:title");
     // Without a known player, yt-dlp may still find something by itself.
     let address = find_player(&page).unwrap_or_else(|| request.url.clone());
-    let mut files = ytdlp::fetch(request, &address, &[]).await?;
-    if title.is_some() {
-        for file in &mut files {
-            file.title.clone_from(&title);
-        }
-    }
-    Ok(files)
+    ytdlp::fetch_titled(request, &address, &[], title).await
 }
 
 fn find_player(page: &str) -> Option<String> {
-    static FRAME: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"<iframe[^>]+src="([^"]+)""#).ok());
+    static FRAME: LazyLock<Regex> = LazyLock::new(|| pattern(r#"<iframe[^>]+src="([^"]+)""#));
     FRAME
-        .as_ref()?
         .captures_iter(page)
-        .filter_map(|frame| Url::parse(&unescape_html(&frame[1])).ok())
+        .filter_map(|frame| Url::parse(&unescape(&frame[1])).ok())
         .filter(|player| player.host_str().is_some_and(|host| !host.ends_with("pornzog.com")))
         .find(|player| player.path().contains("embed"))
         .map(known_address)

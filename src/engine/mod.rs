@@ -22,7 +22,7 @@ use crate::app::App;
 use crate::bot::{Session, text};
 use crate::cache::key_for;
 use crate::platform::Site;
-use crate::store::{DbResult, JobRow, JobSource, JobState, NewJob};
+use crate::store::{DbResult, JobRow, JobSource, JobState, NewJob, Outcome};
 use crate::telegram::SendOptions;
 use crate::util::now;
 
@@ -109,7 +109,19 @@ impl Engine {
         self.running().insert(id, running.clone());
         let app = app.clone();
         self.tasks.spawn(async move {
-            job::run(&app, job, &running).await;
+            // In a task of its own, so that a crash can't block the queue.
+            let work = tokio::spawn({
+                let app = app.clone();
+                async move { job::run(&app, job, &running).await }
+            });
+            if let Err(crash) = work.await {
+                error!(job = id, %crash, "a job crashed");
+                let outcome =
+                    Outcome { error: Some(("internal".into(), "the job crashed".into())), ..Outcome::default() };
+                if let Err(error) = app.db.finish_job(id, JobState::Failed, outcome, now()).await {
+                    error!(job = id, %error, "can't save how a job ended");
+                }
+            }
             app.engine.running().remove(&id);
             app.engine.wake();
         });

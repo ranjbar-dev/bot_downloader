@@ -14,7 +14,7 @@ use crate::engine::{Engine, Origin};
 use crate::platform::{self, Site};
 use crate::store::Person;
 use crate::telegram::{CallbackQuery, Message, SendOptions, Update, User};
-use crate::util::now;
+use crate::util::{now, pattern};
 
 const CHECK_JOIN: &str = "check_join";
 /// Most links taken from a single message.
@@ -174,9 +174,9 @@ fn is_command(text: &str, command: &str) -> bool {
 }
 
 fn find_links(text: &str) -> Vec<String> {
-    static LINK: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"https?://\S+").ok());
+    static LINK: LazyLock<Regex> = LazyLock::new(|| pattern(r"https?://\S+"));
     let mut links: Vec<String> = Vec::new();
-    for found in LINK.iter().flat_map(|link| link.find_iter(text)) {
+    for found in LINK.find_iter(text) {
         // Punctuation after a link belongs to the sentence around it.
         let mut link = found.as_str().trim_end_matches(['.', ',', ';', '!', '"', '\'', '>', '»', '”']);
         if link.ends_with(')') && !link.contains('(') {

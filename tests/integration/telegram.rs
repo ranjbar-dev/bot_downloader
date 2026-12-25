@@ -33,6 +33,8 @@ struct Inner {
     members: HashMap<i64, String>,
     /// Errors to answer with instead, by method.
     failures: HashMap<String, VecDeque<Value>>,
+    /// How long uploads take.
+    upload_time: Duration,
 }
 
 #[derive(Clone, Default)]
@@ -99,6 +101,10 @@ impl Telegram {
             error["parameters"] = json!({"retry_after": seconds});
         }
         self.inner.lock().unwrap().failures.entry(method.to_owned()).or_default().push_back(error);
+    }
+
+    pub fn set_upload_time(&self, time: Duration) {
+        self.inner.lock().unwrap().upload_time = time;
     }
 
     pub fn calls(&self, method: &str) -> Vec<Value> {
@@ -215,6 +221,10 @@ async fn answer(
         _ => {
             if let Err(problem) = check_files(&body) {
                 return refused(400, &problem);
+            }
+            if method != "sendMessage" {
+                let time = telegram.inner.lock().unwrap().upload_time;
+                tokio::time::sleep(time).await;
             }
             let mut inner = telegram.inner.lock().unwrap();
             inner.next_message += 1;

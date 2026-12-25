@@ -5,6 +5,7 @@
 //! is broken. Those have a module of their own that finds the real media
 //! address and then hands it to yt-dlp.
 
+mod html;
 mod instagram;
 mod pornflip;
 mod pornzog;

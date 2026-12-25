@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use regex::Regex;
 use sha2::{Digest, Sha256};
 
 /// Seconds since the unix epoch. Every timestamp in the database uses this.
@@ -107,6 +108,13 @@ pub fn human_minutes(minutes: u32) -> String {
 /// Length the way Telegram counts it, in UTF-16 code units.
 pub fn telegram_len(text: &str) -> usize {
     text.encode_utf16().count()
+}
+
+/// A regular expression that is part of the program. Each one is used by a
+/// test, so a mistake in it can't go unnoticed.
+#[expect(clippy::expect_used, reason = "the patterns are constants")]
+pub fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("a valid pattern")
 }
 
 /// Matches `text` against a pattern in which `*` stands for any characters.

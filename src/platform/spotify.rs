@@ -3,7 +3,7 @@
 
 use url::Url;
 
-use super::instagram::meta;
+use super::html::meta;
 use super::web::WebClient;
 use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
 
