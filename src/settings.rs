@@ -104,7 +104,7 @@ impl Settings {
         }
         let mut next: Self = serde_json::from_value(Value::Object(document))
             .map_err(|_| FieldError { field: String::new(), message: "Those settings aren't valid.".to_owned() })?;
-        next.gate_invite_link = next.gate_invite_link.trim().to_owned();
+        next.gate_invite_link = full_invite_link(&next.gate_invite_link);
         next.start_message = next.start_message.trim().to_owned();
         next.disabled_sites.sort();
         next.disabled_sites.dedup();
@@ -183,6 +183,13 @@ pub struct SettingsStore {
     current: Arc<watch::Sender<Arc<Settings>>>,
 }
 
+/// People often copy the link as "t.me/channel"; buttons need all of it.
+fn full_invite_link(link: &str) -> String {
+    let link = link.trim();
+    let bare = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://")).unwrap_or(link);
+    if bare.starts_with("t.me/") { format!("https://{bare}") } else { link.to_owned() }
+}
+
 impl SettingsStore {
     /// Loads the saved settings; on the very first run the channel comes from
     /// the environment.
@@ -193,7 +200,7 @@ impl SettingsStore {
             let first = Settings {
                 gate_enabled: config.gate_channel.is_some() && config.gate_invite_link.is_some(),
                 gate_channel: config.gate_channel,
-                gate_invite_link: config.gate_invite_link.clone().unwrap_or_default(),
+                gate_invite_link: full_invite_link(config.gate_invite_link.as_deref().unwrap_or_default()),
                 ..Settings::default()
             };
             db.kv_set(KEY, serde_json::to_string(&first)?).await?;
@@ -275,6 +282,15 @@ mod tests {
         );
         assert_eq!(error(serde_json::json!({"start_message": "  "})), "start_message");
         assert_eq!(error(serde_json::json!({"site_proxies": {"youtube": "1.2.3.4:1080"}})), "site_proxies");
+    }
+
+    #[test]
+    fn completes_the_invite_link() {
+        for link in ["t.me/channel", " http://t.me/channel ", "https://t.me/channel"] {
+            assert_eq!(full_invite_link(link), "https://t.me/channel");
+        }
+        assert_eq!(full_invite_link("example.com/t.me/x"), "example.com/t.me/x");
+        assert_eq!(full_invite_link(""), "");
     }
 
     #[test]
