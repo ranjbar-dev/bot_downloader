@@ -9,8 +9,7 @@ use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
 
 pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
     let song = look_up(&request.web, &request.url).await.map_err(|error| error.during("Spotify"))?;
-    // "ytsearch1:" means: search YouTube and take the first result.
-    let search = format!("ytsearch1:{}", song.search_text());
+    let search = format!("{}{}", ytdlp::SEARCH, song.search_text());
     let extra = ["-x", "--audio-format", "mp3"].map(str::to_owned);
     let mut files = ytdlp::fetch(request, &search, &extra).await?;
     for file in &mut files {

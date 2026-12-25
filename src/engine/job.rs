@@ -78,6 +78,7 @@ impl Problem {
         match self {
             Self::Fetch(error) if error.kind == ErrorKind::TooLarge => text::too_large(megabytes(settings.max_file_mb)),
             Self::Fetch(error) if error.kind == ErrorKind::Blocked => text::SITE_REFUSES.to_owned(),
+            Self::Fetch(error) if error.kind == ErrorKind::List => text::WHOLE_LIST.to_owned(),
             Self::Fetch(_) => text::DOWNLOAD_FAILED.to_owned(),
             Self::TimeLimit(_) => text::TOOK_TOO_LONG.to_owned(),
             Self::DiskFull => text::DISK_FULL.to_owned(),
@@ -240,6 +241,7 @@ async fn download(app: &Arc<App>, job: &JobRow, progress: &Arc<Progress>) -> Res
         web: WebClient::new(proxy.as_deref()).map_err(|error| anyhow::anyhow!("web client: {error}"))?,
         cookies: app.cookies.copy_for_job(site.access_name(), &work_dir.path).await?,
         proxy,
+        items: site.items(),
         telegram_limit: app.telegram_limit(&settings),
         size_limit: megabytes(settings.max_file_mb),
         progress: Arc::new(move |transfer| report.transferred(transfer)),

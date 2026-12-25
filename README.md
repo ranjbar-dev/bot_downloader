@@ -1,7 +1,7 @@
 # igsave
 
 A Telegram bot that turns links into files. Send it a post from Instagram, X,
-TikTok, YouTube, Spotify and [some other sites](docs/sites.md), and it sends the
+TikTok, YouTube, Facebook, Pinterest, SoundCloud, Spotify and [more sites](docs/sites.md), and it sends the
 video, pictures or song back into the chat, together with a **direct download
 link** that works for two hours. One program, written in Rust, does everything:
 the bot, the download links and a dashboard for its admin.

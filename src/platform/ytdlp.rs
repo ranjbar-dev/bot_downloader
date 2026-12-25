@@ -13,6 +13,10 @@ use crate::util::tail;
 const FILE: &str = "IGSAVE-FILE ";
 const PROGRESS: &str = "IGSAVE-PROGRESS ";
 const SELECTED: &str = "IGSAVE-SELECTED";
+const LIST: &str = "IGSAVE-LIST ";
+
+/// In front of words to search for on YouTube; yields the first result.
+pub const SEARCH: &str = "ytsearch1:";
 
 /// YouTube sometimes answers a perfectly good request with 403; simply asking
 /// again helps.
@@ -92,10 +96,24 @@ pub async fn fetch_fitting(request: &Request) -> Result<Vec<Fetched>, FetchError
     fetch(request, &request.url, &[]).await
 }
 
-/// Pictures in Instagram albums aren't "videos" to yt-dlp, but it can save them
-/// as thumbnails. It reports an error even when that works, so what counts is
-/// what ended up in the directory.
-pub async fn fetch_pictures(request: &Request) -> Result<Vec<Fetched>, FetchError> {
+/// For sites with picture posts. There, "no video" means "it's a picture". On a
+/// video site it means that yt-dlp couldn't read the page, and a preview picture
+/// in place of the video would be wrong.
+pub async fn fetch_or_pictures(request: &Request) -> Result<Vec<Fetched>, FetchError> {
+    match fetch(request, &request.url, &[]).await {
+        Err(error)
+            if error.detail.contains("No video formats found") || error.detail.contains("no video in this post") =>
+        {
+            fetch_pictures(request).await
+        }
+        other => other,
+    }
+}
+
+/// Pictures aren't "videos" to yt-dlp, but it can save them as thumbnails. It
+/// reports an error even when that works, so what counts is what ended up in the
+/// directory.
+async fn fetch_pictures(request: &Request) -> Result<Vec<Fetched>, FetchError> {
     let extra = ["--write-thumbnail", "--skip-download", "--ignore-no-formats-error"].map(str::to_owned);
     let failure = run(request, &request.url, &extra, request.size_limit).await.err().unwrap_or_default();
     let mut pictures = Vec::new();
@@ -129,10 +147,15 @@ pub struct Failure {
     /// yt-dlp picked a version and then left it out without an error.
     skipped: bool,
     silent: bool,
+    /// The link leads to a playlist, a profile or something like that.
+    list: bool,
 }
 
 impl Failure {
     fn into_error(self, limit: u64) -> FetchError {
+        if self.list {
+            return FetchError::new(ErrorKind::List, "the link leads to a whole list, not to a single post");
+        }
         if self.skipped || self.silent {
             let limit = crate::util::human_bytes(limit);
             return FetchError::new(ErrorKind::TooLarge, format!("the file is larger than {limit}"));
@@ -151,9 +174,37 @@ impl Failure {
     }
 }
 
+/// Nobody who sends the link of a playlist or a profile wants hundreds of files.
+/// yt-dlp doesn't even start on those, and [`is_list`] notices why.
+fn one_post_only(args: &mut Args, items: u32) {
+    args.add("--no-playlist").add("--playlist-items").add(format!("1:{items}"));
+    let allowed = if items == 1 {
+        // On pages it doesn't know, yt-dlp calls everything it finds a playlist;
+        // there the first video is the right one.
+        vec!["!playlist_id".to_owned(), "playlist_count=1".to_owned(), "extractor_key=Generic".to_owned()]
+    } else {
+        vec![format!("playlist_count<=?{items}")]
+    };
+    for rule in allowed {
+        args.add("--match-filters").add(rule);
+    }
+    args.add("--print").add(format!("playlist:{LIST}%(extractor_key)s %(playlist_count)s"));
+}
+
+fn is_list(output: &str, items: u32) -> bool {
+    output.lines().filter_map(|line| line.strip_prefix(LIST)?.split_once(' ')).any(|(finder, count)| {
+        finder != "Generic"
+            && match count.trim().parse::<u32>() {
+                Ok(count) => count > items,
+                // Profiles don't say how long they are. Albums always do.
+                Err(_) => items == 1,
+            }
+    })
+}
+
 fn base_args(request: &Request, limit: u64) -> Args {
     let mut args = Args::new();
-    args.add("--ignore-config").add("--no-playlist").add("--no-warnings").add("--color").add("never");
+    args.add("--ignore-config").add("--no-warnings").add("--color").add("never");
     args.add("--cache-dir").add(&request.ytdlp_cache);
     // Plain ASCII names on disk; the readable name is kept separately.
     args.add("--restrict-filenames");
@@ -185,6 +236,10 @@ fn base_args(request: &Request, limit: u64) -> Args {
 
 async fn run(request: &Request, address: &str, extra: &[String], limit: u64) -> Result<Vec<Fetched>, Failure> {
     let mut args = base_args(request, limit);
+    // Our own searches for a song are lists too, with exactly one result.
+    if !address.starts_with(SEARCH) {
+        one_post_only(&mut args, request.items);
+    }
     args.extend(extra).add("--").add(address);
     let progress = request.progress.clone();
     let output = process::run(&request.ytdlp, args, move |line| {
@@ -204,6 +259,7 @@ async fn run(request: &Request, address: &str, extra: &[String], limit: u64) -> 
     Err(Failure {
         skipped: output.success && output.stdout.lines().any(|line| line == SELECTED),
         silent: output.success,
+        list: is_list(&output.stdout, request.items),
         output: output.stderr,
     })
 }
@@ -289,6 +345,7 @@ pub mod tests {
             web: WebClient::new(None).unwrap(),
             cookies: None,
             proxy: None,
+            items: 1,
             telegram_limit: 1 << 20,
             size_limit: 10 << 20,
             progress: Arc::new(|_| {}),
@@ -337,6 +394,46 @@ pub mod tests {
             assert!(texts.windows(2).any(|window| window == pair), "{pair:?}");
         }
         assert!(texts.contains(&"--abort-on-unavailable-fragments".to_owned()));
+    }
+
+    #[test]
+    fn whole_lists_are_noticed() {
+        for (output, items, expected) in [
+            ("IGSAVE-LIST YoutubeTab 19", 1, true),
+            ("x\nIGSAVE-LIST TikTokUser NA\n", 1, true),
+            ("IGSAVE-LIST YoutubeSearch 1", 1, false),
+            ("IGSAVE-LIST Generic 4", 1, false),
+            ("IGSAVE-LIST Instagram 12", 20, false),
+            ("IGSAVE-LIST Instagram NA", 20, false),
+            ("IGSAVE-LIST Reddit 21", 20, true),
+            ("nothing", 1, false),
+        ] {
+            assert_eq!(is_list(output, items), expected, "{output}");
+        }
+    }
+
+    /// Spotify's songs are found this way; the rule against lists must not apply.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn searches_are_not_treated_as_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = format!(
+            "{REPORT}\ncase \"$ALL\" in *--match-filters*) echo 'IGSAVE-LIST YoutubeSearch NA'; exit 0 ;; esac\n\
+             echo data > $OUT/001-a.mp3\nreport $OUT/001-a.mp3"
+        );
+        let request = request_with(dir.path(), &script);
+        assert!(fetch(&request, &format!("{SEARCH}some song"), &[]).await.is_ok());
+        assert_eq!(fetch(&request, "https://example.org/list", &[]).await.unwrap_err().kind, ErrorKind::List);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_playlist_is_refused_with_its_own_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let request =
+            request_with(dir.path(), "echo 'ERROR: [soundcloud] 1: DRM' >&2\necho 'IGSAVE-LIST SoundcloudSet 6'");
+        let error = fetch(&request, "https://example.org/set", &[]).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::List);
     }
 
     #[cfg(unix)]

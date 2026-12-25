@@ -8,8 +8,8 @@ use serde_json::Value;
 use url::Url;
 
 use super::html::meta;
-use super::web::WebClient;
-use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
+use super::web::{WebClient, cookie_header};
+use super::{ErrorKind, FetchError, Fetched, Request};
 use crate::util::{human_count, pattern};
 
 /// First parts of an address that are sections of the site, not people.
@@ -43,20 +43,6 @@ fn username(raw_url: &str) -> Option<String> {
     let mut parts = url.path_segments()?.filter(|part| !part.is_empty());
     let first = parts.next()?;
     (parts.next().is_none() && !SECTIONS.contains(&first.to_ascii_lowercase().as_str())).then(|| first.to_owned())
-}
-
-pub async fn post(request: &Request) -> Result<Vec<Fetched>, FetchError> {
-    match ytdlp::fetch(request, &request.url, &[]).await {
-        // Only here does this error mean "it's a picture". On a video site it
-        // means that yt-dlp couldn't read the page, and a preview picture in
-        // place of the video would be wrong.
-        Err(error)
-            if error.detail.contains("No video formats found") || error.detail.contains("no video in this post") =>
-        {
-            ytdlp::fetch_pictures(request).await
-        }
-        other => other,
-    }
 }
 
 pub async fn profile(request: &Request) -> Result<Vec<Fetched>, FetchError> {
@@ -161,23 +147,6 @@ fn caption(description: &str) -> String {
     }
 }
 
-/// Turns a cookies.txt file into a Cookie header for one site.
-fn cookie_header(file: &str, domain: &str) -> String {
-    file.lines()
-        .map(|line| line.strip_prefix("#HttpOnly_").unwrap_or(line))
-        .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| {
-            let fields: Vec<_> = line.split('\t').collect();
-            let [host, _, _, _, _, name, value] = fields.as_slice() else {
-                return None;
-            };
-            let host = host.trim_start_matches('.');
-            (host == domain || host.ends_with(&format!(".{domain}"))).then(|| format!("{name}={value}"))
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,7 +208,7 @@ mod tests {
 echo b > $OUT/002-b.jpg; echo a > $OUT/001-a.jpg; echo x > $OUT/note.txt; exit 1 ;; esac
 echo 'ERROR: [Instagram] abc: No video formats found!' >&2; exit 1"#,
         );
-        let files = post(&request).await.unwrap();
+        let files = crate::platform::ytdlp::fetch_or_pictures(&request).await.unwrap();
         let names: Vec<_> = files.iter().map(|file| file.path.file_name().unwrap().to_owned()).collect();
         assert_eq!(names, ["001-a.jpg", "002-b.jpg"]);
     }

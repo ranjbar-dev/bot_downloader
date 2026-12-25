@@ -295,8 +295,8 @@ async fn settings_token_and_cookies() {
     let all = admin.get("/settings").await;
     assert_eq!(all["settings"]["gate_channel"], CHANNEL);
     assert_eq!(all["settings"]["gate_enabled"], true);
-    assert_eq!(all["sites"].as_array().unwrap().len(), 16);
-    assert_eq!(all["sites"][15]["access"], "youtube", "Spotify's songs come from YouTube");
+    assert_eq!(all["sites"].as_array().unwrap().len(), 20);
+    assert_eq!(all["sites"][19]["access"], "youtube", "Spotify's songs come from YouTube");
     assert_eq!(all["bot_id"], "123456789");
     assert!(!all.to_string().contains(TOKEN), "the token stays secret");
 
@@ -328,7 +328,7 @@ async fn settings_token_and_cookies() {
     assert!(answer["sites"][1]["cookies_at"].is_i64() && !answer.to_string().contains("secret-value"));
     admin.call(Method::DELETE, "/sites/x/cookies", json!({})).await;
     admin.call(Method::PUT, "/settings", json!({"site_proxies": {"youtube": "socks5h://127.0.0.1:1"}})).await;
-    assert_eq!(admin.get("/settings").await["sites"][15]["proxy"], "socks5h://127.0.0.1:1");
+    assert_eq!(admin.get("/settings").await["sites"][19]["proxy"], "socks5h://127.0.0.1:1");
     assert!(admin.get("/settings").await["sites"][1]["cookies_at"].is_null());
 
     assert_eq!(

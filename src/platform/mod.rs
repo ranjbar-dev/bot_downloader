@@ -5,10 +5,12 @@
 //! is broken. Those have a module of their own that finds the real media
 //! address and then hands it to yt-dlp.
 
+mod facebook;
 mod html;
 mod instagram;
 mod pornflip;
 mod pornzog;
+mod reddit;
 mod spotify;
 mod tube8;
 mod web;
@@ -37,6 +39,10 @@ enum Method {
     /// Picks the best version that still fits into a Telegram upload.
     Pornhub,
     Instagram,
+    Facebook,
+    Reddit,
+    Pinterest,
+    SoundCloud,
     Spotify,
     XHamster,
     PornFlip,
@@ -53,14 +59,49 @@ pub struct Site {
     /// Exact host names, or patterns with `*` for sites that keep moving.
     hosts: &'static [&'static str],
     method: Method,
+    /// The most files one post can have.
+    items: u32,
 }
 
 const fn site(name: &'static str, label: &'static str, hosts: &'static [&'static str], method: Method) -> Site {
-    Site { name, label, hosts, method }
+    Site { name, label, hosts, method, items: 1 }
 }
 
+/// Pinterest has a domain of its own in many countries.
+const PINTEREST: &[&str] = &[
+    "pin.it",
+    "pinterest.com",
+    "*.pinterest.com",
+    "*pinterest.at",
+    "*pinterest.be",
+    "*pinterest.ca",
+    "*pinterest.ch",
+    "*pinterest.cl",
+    "*pinterest.co.kr",
+    "*pinterest.co.uk",
+    "*pinterest.com.au",
+    "*pinterest.com.mx",
+    "*pinterest.de",
+    "*pinterest.dk",
+    "*pinterest.es",
+    "*pinterest.fr",
+    "*pinterest.ie",
+    "*pinterest.in",
+    "*pinterest.it",
+    "*pinterest.jp",
+    "*pinterest.nl",
+    "*pinterest.nz",
+    "*pinterest.ph",
+    "*pinterest.pt",
+    "*pinterest.ru",
+    "*pinterest.se",
+];
+
+/// Telegram plays M4A and MP3 as music; anything else becomes MP3.
+const MUSIC: &[&str] = &["-f", "ba[ext=m4a]/ba[ext=mp3]/ba/b", "-x", "--audio-format", "m4a>m4a/mp3>mp3/mp3"];
+
 pub const SITES: &[Site] = &[
-    site("instagram", "Instagram", &["instagram.com", "www.instagram.com", "instagr.am"], Method::Instagram),
+    site("instagram", "Instagram", &["instagram.com", "www.instagram.com", "instagr.am"], Method::Instagram).album(20),
     site(
         "x",
         "X (Twitter)",
@@ -75,7 +116,8 @@ pub const SITES: &[Site] = &[
             "mobile.twitter.com",
         ],
         Method::YtDlp,
-    ),
+    )
+    .album(10),
     site(
         "tiktok",
         "TikTok",
@@ -87,6 +129,22 @@ pub const SITES: &[Site] = &[
         "YouTube",
         &["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"],
         Method::YtDlp,
+    ),
+    site(
+        "facebook",
+        "Facebook",
+        &["facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com", "fb.com", "www.fb.com", "fb.watch"],
+        Method::Facebook,
+    )
+    .album(10),
+    site("reddit", "Reddit", &["reddit.com", "*.reddit.com", "redd.it", "v.redd.it", "i.redd.it"], Method::Reddit)
+        .album(20),
+    site("pinterest", "Pinterest", PINTEREST, Method::Pinterest),
+    site(
+        "soundcloud",
+        "SoundCloud",
+        &["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"],
+        Method::SoundCloud,
     ),
     site("pornhub", "Pornhub", &["pornhub.com", "www.pornhub.com", "pornhub.org", "www.pornhub.org"], Method::Pornhub),
     site("xhamster", "xHamster", &["*xhamster*", "*xhday.*", "*xhvid.*"], Method::XHamster),
@@ -122,6 +180,15 @@ pub fn by_name(name: &str) -> Option<&'static Site> {
 }
 
 impl Site {
+    const fn album(mut self, items: u32) -> Self {
+        self.items = items;
+        self
+    }
+
+    pub const fn items(&self) -> u32 {
+        self.items
+    }
+
     fn matches(&self, url: &Url) -> bool {
         let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
         self.hosts.iter().any(|pattern| wildcard_match(pattern, &host))
@@ -144,7 +211,13 @@ impl Site {
     pub async fn fetch(&self, request: &Request) -> Result<Vec<Fetched>, FetchError> {
         let files = match self.method {
             Method::Instagram if request.quality == PROFILE => instagram::profile(request).await?,
-            Method::Instagram => instagram::post(request).await?,
+            Method::Instagram | Method::Pinterest => ytdlp::fetch_or_pictures(request).await?,
+            Method::Facebook => facebook::fetch(request).await?,
+            Method::Reddit => reddit::fetch(request).await?,
+            Method::SoundCloud => {
+                ytdlp::fetch(request, &request.url, &MUSIC.iter().map(|&part| part.to_owned()).collect::<Vec<_>>())
+                    .await?
+            }
             Method::YtDlp => ytdlp::fetch(request, &request.url, &[]).await?,
             Method::Pornhub => ytdlp::fetch_fitting(request).await?,
             Method::Spotify => spotify::fetch(request).await?,
@@ -204,6 +277,8 @@ pub struct Request {
     /// A cookies.txt of an account on this site.
     pub cookies: Option<PathBuf>,
     pub proxy: Option<String>,
+    /// More files than this mean that it isn't one post.
+    pub items: u32,
     /// What still fits into a Telegram upload.
     pub telegram_limit: u64,
     /// Nothing bigger than this is downloaded at all.
@@ -253,6 +328,8 @@ pub enum ErrorKind {
     NotFound,
     Region,
     TooLarge,
+    /// A playlist, a profile or a board instead of one post.
+    List,
     Unsupported,
     Network,
     Other,
@@ -266,6 +343,7 @@ impl ErrorKind {
             Self::NotFound => "not_found",
             Self::Region => "region",
             Self::TooLarge => "too_large",
+            Self::List => "list",
             Self::Unsupported => "unsupported",
             Self::Network => "network",
             Self::Other => "other",
@@ -416,6 +494,17 @@ mod tests {
             ("https://vm.tiktok.com/abc", "tiktok"),
             ("https://youtu.be/abc", "youtube"),
             ("https://music.youtube.com/watch?v=abc", "youtube"),
+            ("https://www.facebook.com/reel/1", "facebook"),
+            ("https://fb.watch/abc", "facebook"),
+            ("https://www.reddit.com/r/aww/comments/1/x/", "reddit"),
+            ("https://old.reddit.com/r/aww/comments/1/x/", "reddit"),
+            ("https://v.redd.it/abc", "reddit"),
+            ("https://www.pinterest.com/pin/1/", "pinterest"),
+            ("https://br.pinterest.com/pin/1/", "pinterest"),
+            ("https://www.pinterest.co.uk/pin/1/", "pinterest"),
+            ("https://pin.it/abc", "pinterest"),
+            ("https://soundcloud.com/a/b", "soundcloud"),
+            ("https://on.soundcloud.com/abc", "soundcloud"),
             ("https://www.pornhub.org/view_video.php?viewkey=1", "pornhub"),
             ("https://ge.xhamster46.desi/videos/slug", "xhamster"),
             ("https://xhvid.com/videos/slug", "xhamster"),
@@ -434,7 +523,9 @@ mod tests {
         }
         assert_eq!(found("https://open.spotify.com/playlist/abc"), None);
         assert_eq!(found("not a link"), None);
-        assert_eq!(SITES.len(), 16);
+        assert_eq!(found("https://pinterest.com.example.org/pin/1"), None);
+        assert_eq!(found("https://notreddit.com/r/x"), None);
+        assert_eq!(SITES.len(), 20);
         for site in SITES {
             assert_eq!(by_name(site.name), Some(site));
         }

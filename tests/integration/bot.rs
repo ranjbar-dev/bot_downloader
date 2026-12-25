@@ -136,7 +136,7 @@ async fn only_channel_members_get_in() {
     let hello = bot.telegram.wait_for("sendMessage", |body| body["reply_parameters"]["message_id"] == 1).await;
     assert_eq!(
         hello["text"],
-        "👋 Send an Instagram, X (Twitter), TikTok, YouTube, or Spotify link to download it. You need to be a member of our channel to use this bot."
+        "👋 Send an Instagram, X (Twitter), TikTok, YouTube, Facebook, Pinterest, SoundCloud, Spotify, or Reddit link to download it. You need to be a member of our channel to use this bot."
     );
     assert_eq!(button(&hello, 0), ("📢 Join Channel".into(), INVITE.into()));
     assert_eq!(button(&hello, 1), ("✅ I joined the channel".into(), "check_join".into()));

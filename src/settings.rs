@@ -56,7 +56,7 @@ impl Default for Settings {
             gate_enabled: false,
             gate_channel: None,
             gate_invite_link: String::new(),
-            start_message: "👋 Send an Instagram, X (Twitter), TikTok, YouTube, or Spotify link to download it."
+            start_message: "👋 Send an Instagram, X (Twitter), TikTok, YouTube, Facebook, Pinterest, SoundCloud, Spotify, or Reddit link to download it."
                 .to_owned(),
             workers: 3,
             queue_limit: 50,

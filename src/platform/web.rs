@@ -232,6 +232,23 @@ fn is_public_v6(address: Ipv6Addr) -> bool {
     (first & 0xe000) == 0x2000 && first != 0x2002 && !(first == 0x2001 && matches!(address.segments()[1], 0 | 0xdb8))
 }
 
+/// Turns a cookies.txt file into a Cookie header for one site.
+pub fn cookie_header(file: &str, domain: &str) -> String {
+    file.lines()
+        .map(|line| line.strip_prefix("#HttpOnly_").unwrap_or(line))
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let fields: Vec<_> = line.split('\t').collect();
+            let [host, _, _, _, _, name, value] = fields.as_slice() else {
+                return None;
+            };
+            let host = host.trim_start_matches('.');
+            (host == domain || host.ends_with(&format!(".{domain}"))).then(|| format!("{name}={value}"))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
