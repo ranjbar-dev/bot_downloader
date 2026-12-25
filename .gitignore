@@ -1,2 +1,6 @@
-config.env
-igsave-bot
+/target
+/config.env
+/igsave.env
+*.db
+*.db-shm
+*.db-wal
