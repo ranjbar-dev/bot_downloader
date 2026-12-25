@@ -96,7 +96,8 @@ service, put the copy in place of `igsave.db`, delete `igsave.db-wal` and
    minutes after the bot started there).
 4. Copy the old `members.db` over and take it in:
    `runuser -u igsave -- igsave import-members members.db`
-5. Start igsave. Messages people sent in the meantime are answered now.
+5. Start igsave. Telegram usually keeps messages for a day, so what people sent in the
+   meantime is answered now.
 
 ## Watching it
 
