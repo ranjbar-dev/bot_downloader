@@ -11,6 +11,8 @@ Group=igsave
 EnvironmentFile=/etc/igsave/igsave.env
 # yt-dlp looks for ffmpeg and deno here.
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# Keeps yt-dlp away from this machine and its network ("+" means: as root).
+ExecStartPre=+/usr/sbin/nft -f /etc/igsave/firewall.nft
 ExecStart=/usr/local/bin/igsave run
 Restart=always
 RestartSec=5

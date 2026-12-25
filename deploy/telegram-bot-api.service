@@ -18,7 +18,7 @@ Type=simple
 User=tgapi
 Group=igsave
 EnvironmentFile=/etc/igsave/telegram-bot-api.env
-ExecStart=/opt/telegram-bot-api/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 --http-stat-ip-address=127.0.0.1 --http-stat-port=8082 --dir=/var/lib/telegram-bot-api --temp-dir=/var/lib/telegram-bot-api/tmp --verbosity=1
+ExecStart=/opt/telegram-bot-api/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 --dir=/var/lib/telegram-bot-api --temp-dir=/var/lib/telegram-bot-api/tmp --verbosity=1
 # The server keeps memory after big uploads (tdlib/telegram-bot-api#514), so it
 # gets a ceiling and comes straight back when it reaches it.
 MemoryMax=1500M

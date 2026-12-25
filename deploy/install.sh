@@ -38,6 +38,7 @@ install_tools() {
     command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || missing+=(ffmpeg)
     command -v curl >/dev/null || missing+=(curl)
     command -v unzip >/dev/null || missing+=(unzip)
+    command -v nft >/dev/null || missing+=(nftables)
     if [ ${#missing[@]} -gt 0 ]; then
         say "Installing ${missing[*]}"
         apt-get update -qq
@@ -72,6 +73,8 @@ prepare_system() {
         install -o root -g igsave -m 0640 "$HERE/igsave.env.example" "$ENV_FILE"
         say "Created $ENV_FILE. Fill in the bot token and the channel."
     fi
+    nft --check -f "$HERE/firewall.nft" || die "the firewall rules in firewall.nft don't load here"
+    install -o root -g root -m 0644 "$HERE/firewall.nft" /etc/igsave/firewall.nft
     if ! cmp -s "$HERE/igsave.service" /etc/systemd/system/$SERVICE.service; then
         install -m 0644 "$HERE/igsave.service" /etc/systemd/system/$SERVICE.service
         systemctl daemon-reload

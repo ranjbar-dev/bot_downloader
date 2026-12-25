@@ -45,8 +45,12 @@ the address, so it listens on 127.0.0.1 only.
 - yt-dlp and ffmpeg process files from strangers. A serious bug in one of them
   could give an attacker what the service user has: the bot token, the cookies
   and the downloads, but not the rest of the server.
-- igsave checks where a link leads, but yt-dlp looks names up again by itself. A name
-  that changes its address within those seconds could lead it to a service on this
-  machine. Those need a bot token (the Bot API server) or a login (the dashboard).
+- igsave checks where a link leads, but yt-dlp looks names up again by itself and
+  follows every redirect. A page could lead it to a service on this machine. The rules
+  in `deploy/firewall.nft` stop that in the kernel: the service user reaches nothing on
+  this machine or in its network except the Bot API server, the WARP proxy and the
+  place that gives out new exits. Never start the Bot API server with
+  `--http-stat-port`: its statistics page shows the tokens of all bots to anyone who
+  can open it.
 - The admin can make the server load any public address and change proxies. Treat
   the dashboard password like a password for the server.
