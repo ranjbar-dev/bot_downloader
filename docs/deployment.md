@@ -19,14 +19,16 @@ The public Bot API takes files up to 50 MB. Your own copy of the server takes
 2000 MB and reads them directly from the disk. Without one, leave `BOT_API_URL` out
 and skip this part.
 
-1. Build [tdlib/telegram-bot-api](https://github.com/tdlib/telegram-bot-api) and
-   install the program as `/usr/local/bin/telegram-bot-api`.
-2. Create its user: `useradd --system --shell /usr/sbin/nologin telegram-bot-api`
+1. Build [tdlib/telegram-bot-api](https://github.com/tdlib/telegram-bot-api) and put
+   the program into `/opt/telegram-bot-api/`.
+2. Create its user in igsave's group, so that it can read the downloads and nothing
+   else: `groupadd --system igsave` and
+   `useradd --system --gid igsave --shell /usr/sbin/nologin tgapi`
 3. Get `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org) and
-   write them to `/etc/telegram-bot-api.env` (mode 0600) as `TELEGRAM_API_ID=…` and
-   `TELEGRAM_API_HASH=…`.
-4. Install `deploy/telegram-bot-api.service`. Its user is in the group `igsave`, so
-   it can read the downloads and nothing else.
+   write them to `/etc/igsave/telegram-bot-api.env` (mode 0600) as
+   `TELEGRAM_API_ID=…` and `TELEGRAM_API_HASH=…`.
+4. Create `/var/lib/telegram-bot-api/tmp` for that user, then install and start
+   `deploy/telegram-bot-api.service`.
 
 A bot belongs to one server at a time. Coming from the public server, log out there
 once: `curl https://api.telegram.org/bot<token>/logOut`. Coming from another own
@@ -48,8 +50,9 @@ files the service can't open, so the program refuses.
 
 ## Web server
 
-`deploy/nginx-bot.ranjbar.dev.conf` is a complete example. What matters if you use
-something else:
+`deploy/nginx-bot.ranjbar.dev.conf` goes into `/etc/nginx/conf.d/`. It is written for
+johnserver, where haproxy stands in front of nginx; its first lines say what to
+change on a plain server. What matters if you use something else:
 
 - Forward everything to `127.0.0.1:8090`.
 - Set `X-Forwarded-For` to the visitor's address; don't add to what they sent.

@@ -2,49 +2,43 @@
 # https://github.com/tdlib/telegram-bot-api. It lifts the upload limit from
 # 50 MB to 2000 MB and takes files by path, without copying them.
 #
-# /etc/telegram-bot-api.env holds TELEGRAM_API_ID and TELEGRAM_API_HASH from
-# https://my.telegram.org (root:root, mode 0600).
+# /etc/igsave/telegram-bot-api.env holds TELEGRAM_API_ID and TELEGRAM_API_HASH
+# from https://my.telegram.org (root:root, mode 0600).
+#
+# The only protection of this server is the bot token in the address, so it
+# must never be reachable from outside.
 
 [Unit]
-Description=Telegram Bot API server
+Description=Telegram Bot API server (local, files up to 2 GB)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=exec
-User=telegram-bot-api
-Group=telegram-bot-api
-# Lets it read the downloads. It can't open anything else of igsave: the
-# database, cookies and scratch space are for igsave alone.
-SupplementaryGroups=igsave
-EnvironmentFile=/etc/telegram-bot-api.env
-# The only protection of this server is the bot token in the address, so it
-# must never be reachable from outside.
-ExecStart=/usr/local/bin/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 \
-    --dir=/var/lib/telegram-bot-api --temp-dir=/var/lib/telegram-bot-api/tmp --verbosity=1
-StateDirectory=telegram-bot-api telegram-bot-api/tmp
-StateDirectoryMode=0700
-
-# It keeps the memory of finished uploads (tdlib/telegram-bot-api#514). The
-# limit turns that into a quick restart; igsave waits and sends again.
+Type=simple
+User=tgapi
+Group=igsave
+EnvironmentFile=/etc/igsave/telegram-bot-api.env
+ExecStart=/opt/telegram-bot-api/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 --http-stat-ip-address=127.0.0.1 --http-stat-port=8082 --dir=/var/lib/telegram-bot-api --temp-dir=/var/lib/telegram-bot-api/tmp --verbosity=1
+# The server keeps memory after big uploads (tdlib/telegram-bot-api#514), so it
+# gets a ceiling and comes straight back when it reaches it.
+MemoryMax=1500M
 Restart=always
 RestartSec=3
-MemoryMax=1500M
-
-NoNewPrivileges=yes
-CapabilityBoundingSet=
+LimitNOFILE=65536
+UMask=0027
+NoNewPrivileges=true
 ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectControlGroups=yes
-ProtectKernelModules=yes
-ProtectKernelTunables=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
-RestrictNamespaces=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-SystemCallArchitectures=native
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+ReadWritePaths=/var/lib/telegram-bot-api
+ReadOnlyPaths=-/var/lib/igsave
 
 [Install]
 WantedBy=multi-user.target
