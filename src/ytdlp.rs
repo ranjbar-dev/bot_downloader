@@ -90,7 +90,7 @@ impl YtDlp {
             status.failed = result.is_err();
             match result {
                 Ok((version, message)) => {
-                    info!(version, "yt-dlp: {message}");
+                    info!("yt-dlp: {message}");
                     status.version = Some(version);
                     status.result = Some(message);
                 }

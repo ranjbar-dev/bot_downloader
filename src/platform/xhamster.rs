@@ -1,11 +1,12 @@
-//! xHamster. yt-dlp reads a part of the page that has been empty since
-//! mid-2026. The signed file addresses are still elsewhere in the same page.
-//! They only work from the address that loaded the page and for a few hours, so
-//! they are looked up right before the download.
+//! xHamster. yt-dlp reads a part of the page that the site leaves empty at
+//! times. Then the signed file addresses are elsewhere in the same page. They
+//! only work from the address that loaded the page and for a few hours, so they
+//! are looked up right before the download.
 
 use std::collections::HashMap;
 
 use serde::Deserialize;
+use tracing::debug;
 
 use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
 
@@ -21,8 +22,11 @@ pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
             }
             Ok(files)
         }
-        // Perhaps yt-dlp's own support works again by now.
-        Err(_) => ytdlp::fetch(request, &request.url, &[]).await,
+        // The site changes back and forth; at times yt-dlp's own support works.
+        Err(error) => {
+            debug!(%error, "couldn't use the page, leaving it to yt-dlp");
+            ytdlp::fetch(request, &request.url, &[]).await
+        }
     }
 }
 

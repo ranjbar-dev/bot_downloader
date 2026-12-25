@@ -348,7 +348,7 @@ fn describe(
         height: details.height.or(file.height),
         duration,
         thumb,
-        title: file.title,
+        title: file.title.as_deref().and_then(media::clean_title),
         performer: file.performer,
         caption: file.caption,
     }

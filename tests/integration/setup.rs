@@ -21,8 +21,7 @@ pub const INVITE: &str = "https://t.me/test_channel";
 
 /// Two seconds of test picture and tone, with the index at the end of the file.
 static CLIP: LazyLock<PathBuf> = LazyLock::new(|| {
-    let dir = std::env::temp_dir().join(format!("igsave-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let clip = dir.join("clip.mp4");
     let made = Command::new("ffmpeg")
         .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=640x360:rate=10"])

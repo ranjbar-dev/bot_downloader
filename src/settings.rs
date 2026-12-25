@@ -58,7 +58,7 @@ impl Default for Settings {
             gate_invite_link: String::new(),
             start_message: "👋 Send an Instagram, X (Twitter), TikTok, YouTube, or Spotify link to download it."
                 .to_owned(),
-            workers: 2,
+            workers: 3,
             queue_limit: 50,
             job_timeout_minutes: 60,
             rate_limit_count: 30,

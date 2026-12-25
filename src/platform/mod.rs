@@ -7,7 +7,9 @@
 
 mod instagram;
 mod pornflip;
+mod pornzog;
 mod spotify;
+mod tube8;
 mod web;
 mod xhamster;
 mod xmoviesforyou;
@@ -37,6 +39,8 @@ enum Method {
     Spotify,
     XHamster,
     PornFlip,
+    PornZog,
+    Tube8,
     XMoviesForYou,
 }
 
@@ -87,10 +91,10 @@ pub const SITES: &[Site] = &[
     site("xhamster", "xHamster", &["*xhamster*", "*xhday.*", "*xhvid.*"], Method::XHamster),
     site("wow", "wow.xxx", &["wow.xxx", "www.wow.xxx", "wowxxx.to", "www.wowxxx.to"], Method::YtDlp),
     site("pornflip", "PornFlip", &["pornflip.com", "www.pornflip.com"], Method::PornFlip),
-    site("pornzog", "PornZog", &["pornzog.com", "www.pornzog.com"], Method::YtDlp),
+    site("pornzog", "PornZog", &["pornzog.com", "www.pornzog.com"], Method::PornZog),
     site("xxbrits", "XXBrits", &["xxbrits.com", "www.xxbrits.com"], Method::YtDlp),
     site("foxtube", "FoxTube", &["foxtube.com", "www.foxtube.com"], Method::YtDlp),
-    site("tube8", "Tube8", &["tube8.fr", "www.tube8.fr"], Method::YtDlp),
+    site("tube8", "Tube8", &["tube8.fr", "www.tube8.fr"], Method::Tube8),
     site("inxxx", "InXXX", &["inxxx.com", "www.inxxx.com"], Method::YtDlp),
     site("fpo", "FPO", &["fpo.xxx", "www.fpo.xxx"], Method::YtDlp),
     site("xmoviesforyou", "XMoviesForYou", &["xmoviesforyou.com", "www.xmoviesforyou.com"], Method::XMoviesForYou),
@@ -140,13 +144,43 @@ impl Site {
             Method::Spotify => spotify::fetch(request).await?,
             Method::XHamster => xhamster::fetch(request).await?,
             Method::PornFlip => pornflip::fetch(request).await?,
+            Method::PornZog => pornzog::fetch(request).await?,
+            Method::Tube8 => tube8::fetch(request).await?,
             Method::XMoviesForYou => xmoviesforyou::fetch(request).await?,
         };
         if files.is_empty() {
             return Err(FetchError::new(ErrorKind::Unsupported, "nothing was downloaded"));
         }
+        // On sites it doesn't know, yt-dlp guesses, and sometimes "finds" an
+        // icon or a script. Nobody wants that as their video.
+        if let Some(file) = files.iter().find(|file| !is_media(&file.path)) {
+            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+            return Err(FetchError::new(ErrorKind::Unsupported, format!("no video found, only {name}")));
+        }
         Ok(files)
     }
+}
+
+/// File types that come from web pages rather than from players.
+fn is_media(path: &Path) -> bool {
+    const OTHERS: &[&str] = &[
+        "svg",
+        "html",
+        "htm",
+        "php",
+        "js",
+        "json",
+        "css",
+        "txt",
+        "xml",
+        "ico",
+        "mhtml",
+        "vtt",
+        "srt",
+        "unknown_video",
+    ];
+    let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    !OTHERS.contains(&extension.as_str())
 }
 
 /// Everything a site needs to know for one download.
@@ -408,6 +442,19 @@ mod tests {
         assert_eq!(instagram.quality("https://www.instagram.com/janedoe/"), "profile");
         assert_eq!(instagram.quality("https://www.instagram.com/p/abc/"), "");
         assert_eq!(by_name("x").unwrap().quality("https://x.com/janedoe"), "");
+    }
+
+    #[test]
+    fn icons_and_scripts_are_no_videos() {
+        for (name, expected) in [
+            ("001-a.mp4", true),
+            ("001-a.JPG", true),
+            ("001-a", true),
+            ("001-userAvatar.svg", false),
+            ("001-x.PHP", false),
+        ] {
+            assert_eq!(is_media(Path::new(name)), expected, "{name}");
+        }
     }
 
     #[test]

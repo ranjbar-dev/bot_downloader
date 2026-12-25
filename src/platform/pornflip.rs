@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
+use tracing::debug;
 
 use super::instagram::{meta, unescape_html};
 use super::{ErrorKind, FetchError, Fetched, Request, ytdlp};
@@ -23,8 +24,11 @@ pub async fn fetch(request: &Request) -> Result<Vec<Fetched>, FetchError> {
             }
             Ok(files)
         }
-        // Perhaps yt-dlp's own support works again by now.
-        Err(_) => ytdlp::fetch(request, &request.url, &[]).await,
+        // The site changes back and forth; at times yt-dlp's own support works.
+        Err(error) => {
+            debug!(%error, "couldn't use the page, leaving it to yt-dlp");
+            ytdlp::fetch(request, &request.url, &[]).await
+        }
     }
 }
 

@@ -47,7 +47,7 @@ export function Downloads({ params }) {
               render: (job) => html`<span class="clip strong" title=${jobTitle(job)}>${jobTitle(job)}</span>
                 <span class="clip muted small">${job.state === 'failed' ? ERRORS[job.error_kind] ?? ERRORS.other : siteName(job.provider)}</span>`,
             },
-            { key: 'user', label: 'From', render: (job) => html`<span class="break">${userLabel(job)}</span>` },
+            { key: 'user', label: 'From', render: (job) => html`<span class="clip" style=${{ maxWidth: '170px' }}>${userLabel(job)}</span>` },
             { key: 'state', label: 'Result', render: (job) => html`<${StateBadge} job=${job} />` },
             { key: 'bytes', label: 'Size', num: true, render: (job) => job.bytes > 0 && fmt.bytes(job.bytes) },
             { key: 'time', label: 'When', nowrap: true, render: (job) => html`<${Ago} time=${job.created_at} />` },

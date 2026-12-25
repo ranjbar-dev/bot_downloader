@@ -214,7 +214,7 @@ function Sites({ all, reload }) {
           { key: 'on', label: 'On', render: (site) => html`<${Toggle} bare label=${site.label} checked=${site.enabled} onChange=${() => toggle(site)} />` },
           {
             key: 'do', label: '',
-            render: (site) => html`<div class="cell-actions"><${Button} small icon="edit" onClick=${() => setEditing(site.name)}>Access<//></div>`,
+            render: (site) => html`<div class="cell-actions"><${Button} small icon="edit" onClick=${() => setEditing(site.name)}>Change<//></div>`,
           },
         ]} />
     <//>

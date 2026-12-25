@@ -19,6 +19,18 @@ use super::FetchError;
 pub const BROWSER: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36";
 
+/// The rest of what a browser says when someone opens a link. Some sites answer
+/// 403 without it.
+const BROWSER_HEADERS: &[(&str, &str)] = &[
+    ("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"),
+    ("accept-language", "en-US,en;q=0.9"),
+    ("sec-fetch-dest", "document"),
+    ("sec-fetch-mode", "navigate"),
+    ("sec-fetch-site", "none"),
+    ("sec-fetch-user", "?1"),
+    ("upgrade-insecure-requests", "1"),
+];
+
 /// Pages are a few hundred KB; anything far beyond that isn't a page.
 const PAGE_LIMIT: usize = 8 << 20;
 
@@ -51,7 +63,12 @@ impl WebClient {
     }
 
     pub fn get(&self, url: &str) -> Get<'_> {
-        Get { client: self, url: url.to_owned(), headers: vec![("user-agent", BROWSER.to_owned())] }
+        let headers = [("user-agent", BROWSER)].iter().chain(BROWSER_HEADERS);
+        Get {
+            client: self,
+            url: url.to_owned(),
+            headers: headers.map(|(name, value)| (*name, (*value).to_owned())).collect(),
+        }
     }
 }
 

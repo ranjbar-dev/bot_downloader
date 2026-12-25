@@ -225,17 +225,23 @@ async fn is_streamable_mp4(path: &Path) -> std::io::Result<bool> {
     Ok(false)
 }
 
+/// One line without links; posts often end with a link to themselves. None if
+/// nothing readable is left.
+pub fn clean_title(title: &str) -> Option<String> {
+    let words = title
+        .split_whitespace()
+        .filter(|word| !word.starts_with("https://") && !word.starts_with("http://"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title = words.trim_matches(|letter: char| letter == '-' || letter.is_whitespace());
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
 /// Turns a title into a file name that works on every system.
 pub fn readable_name(title: Option<&str>, fallback: &str, extension: &str) -> String {
     const LONGEST: usize = 120;
     let clean = |text: &str| {
-        // Posts often end with a link to themselves.
-        let words = text
-            .split_whitespace()
-            .filter(|word| !word.starts_with("https://") && !word.starts_with("http://"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let replaced: String = words
+        let replaced: String = text
             .chars()
             .map(|letter| match letter {
                 '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
@@ -254,7 +260,7 @@ pub fn readable_name(title: Option<&str>, fallback: &str, extension: &str) -> St
         }
         name.trim_matches(|letter: char| letter == '.' || letter == '-' || letter.is_whitespace()).to_owned()
     };
-    let mut name = title.map(clean).unwrap_or_default();
+    let mut name = title.and_then(clean_title).map(|title| clean(&title)).unwrap_or_default();
     if name.is_empty() {
         name = clean(fallback);
     }
@@ -321,6 +327,13 @@ mod tests {
         assert_eq!(readable_name(Some("name - https://t.co/abc"), "id", "mp4"), "name.mp4");
         let long = readable_name(Some(&"ب".repeat(300)), "id", "mp4");
         assert!(long.len() <= 124, "{}", long.len());
+    }
+
+    #[test]
+    fn titles_lose_their_links() {
+        assert_eq!(clean_title("name - https://t.co/abc").as_deref(), Some("name"));
+        assert_eq!(clean_title(" two\n lines ").as_deref(), Some("two lines"));
+        assert_eq!(clean_title("https://t.co/abc"), None);
     }
 
     #[test]
