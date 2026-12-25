@@ -26,8 +26,13 @@ table inet igsave {
     }
     chain output {
         type filter hook output priority filter; policy accept;
-        meta skuid != "igsave" return
-
+        # Only the bot's own packets go on to the rules. Never write this the
+        # other way round ("everyone else: return"): packets of the kernel
+        # itself have no user, so they don't match "someone else" either, and
+        # rejecting its IPv6 neighbour lookups cuts the whole server off IPv6.
+        meta skuid "igsave" jump bot
+    }
+    chain bot {
         # Answers to nginx.
         ct state established,related accept
 
