@@ -17,6 +17,8 @@ pub const WELCOME: &str = "✅ You're in! Send a link to get started.";
 pub const REQUEST_EXPIRED: &str = "⌛ That request expired, send the link again.";
 
 pub const DOWNLOAD_FAILED: &str = "❌ Couldn't download that — post may be private, removed, or too large.";
+/// Nothing is wrong with the link, so the usual message would mislead.
+pub const SITE_REFUSES: &str = "🚧 The site is refusing our server at the moment. Please try again later.";
 pub const TOOK_TOO_LONG: &str = "⏱️ This download took too long, so it was stopped. You can try again later.";
 pub const DISK_FULL: &str = "💾 The server is low on disk space right now. Please try again later.";
 pub const INTERNAL_PROBLEM: &str = "⚠️ Something went wrong on our side. Please try again later.";

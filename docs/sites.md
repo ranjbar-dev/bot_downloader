@@ -30,6 +30,8 @@ Look at the reason under **Downloads** in the dashboard first.
 - **"Needs a login":** private or age-restricted posts, and Instagram profiles on
   most servers. Cookies help here too.
 
+Spotify uses what is set for YouTube, because its songs come from there.
+
 Cookies are a `cookies.txt` file exported from a browser that is signed in. Use an
 account you can afford to lose: sites sometimes lock accounts used this way.
 

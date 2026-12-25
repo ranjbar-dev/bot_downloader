@@ -128,6 +128,11 @@ impl Site {
             && (self.method != Method::Spotify || url.path().contains("/track/"))
     }
 
+    /// The site whose cookies and proxy count. Spotify's songs come from YouTube.
+    pub fn access_name(&self) -> &'static str {
+        if self.method == Method::Spotify { "youtube" } else { self.name }
+    }
+
     /// "profile" for links that show a person rather than a post, else empty.
     pub fn quality(&self, raw_url: &str) -> &'static str {
         if self.method == Method::Instagram && instagram::is_profile(raw_url) { PROFILE } else { "" }
@@ -442,6 +447,14 @@ mod tests {
         assert_eq!(instagram.quality("https://www.instagram.com/janedoe/"), "profile");
         assert_eq!(instagram.quality("https://www.instagram.com/p/abc/"), "");
         assert_eq!(by_name("x").unwrap().quality("https://x.com/janedoe"), "");
+    }
+
+    #[test]
+    fn spotify_shares_the_access_to_youtube() {
+        assert_eq!(by_name("spotify").unwrap().access_name(), "youtube");
+        for site in SITES.iter().filter(|site| site.name != "spotify") {
+            assert_eq!(site.access_name(), site.name);
+        }
     }
 
     #[test]

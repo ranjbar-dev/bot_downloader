@@ -282,6 +282,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_kind_of_proxy_the_settings_allow_works() {
+        for proxy in ["http://h:1", "https://h:1", "socks5://h:1", "socks5h://user:password@h:1"] {
+            assert!(WebClient::new(Some(proxy)).is_ok(), "{proxy}");
+        }
+        assert!(WebClient::new(None).is_ok());
+    }
+
     #[tokio::test]
     async fn names_that_lead_home_are_refused() {
         assert!(check_public("http://localhost/x").await.is_err());

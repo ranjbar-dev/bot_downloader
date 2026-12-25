@@ -82,6 +82,8 @@ function Detail({ id, onClose, onChange }) {
         html`<${Notice} tone=${job.state === 'done' ? 'warn' : 'bad'}>
           <div class="strong">${ERRORS[job.error_kind] ?? ERRORS.other}</div>
           <div class="break small">${job.error_detail}</div>
+          ${['blocked', 'login'].includes(job.error_kind) &&
+          html`<div class="small">Cookies or a proxy for this site can help: <a href="#/settings?tab=sites">Settings, Sites</a>.</div>`}
         <//>`}
         <${Facts} items=${[
           ['Result', html`<${StateBadge} job=${job} />`],

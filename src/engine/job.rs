@@ -77,6 +77,7 @@ impl Problem {
     fn message(&self, settings: &Settings) -> String {
         match self {
             Self::Fetch(error) if error.kind == ErrorKind::TooLarge => text::too_large(megabytes(settings.max_file_mb)),
+            Self::Fetch(error) if error.kind == ErrorKind::Blocked => text::SITE_REFUSES.to_owned(),
             Self::Fetch(_) => text::DOWNLOAD_FAILED.to_owned(),
             Self::TimeLimit(_) => text::TOOK_TOO_LONG.to_owned(),
             Self::DiskFull => text::DISK_FULL.to_owned(),
@@ -225,7 +226,7 @@ async fn download(app: &Arc<App>, job: &JobRow, progress: &Arc<Progress>) -> Res
         .ok_or_else(|| FetchError::new(ErrorKind::Unsupported, "this site is no longer supported"))?;
     platform::check_public(&job.url).await?;
 
-    let proxy = settings.proxy_for(site.name).map(str::to_owned);
+    let proxy = settings.proxy_for(site.access_name()).map(str::to_owned);
     let work_dir = WorkDir::create(&app.config.work_dir().join(job.id.to_string()))?;
     let dir = app.cache.prepare(&job.file_key).await?;
     let report = progress.clone();
@@ -237,7 +238,7 @@ async fn download(app: &Arc<App>, job: &JobRow, progress: &Arc<Progress>) -> Res
         ytdlp: app.config.ytdlp(),
         ytdlp_cache: app.config.data_dir.join("yt-dlp-cache"),
         web: WebClient::new(proxy.as_deref()).map_err(|error| anyhow::anyhow!("web client: {error}"))?,
-        cookies: app.cookies.copy_for_job(site.name, &work_dir.path).await?,
+        cookies: app.cookies.copy_for_job(site.access_name(), &work_dir.path).await?,
         proxy,
         telegram_limit: app.telegram_limit(&settings),
         size_limit: megabytes(settings.max_file_mb),
@@ -410,8 +411,10 @@ mod tests {
         let settings = Settings::default();
         let too_large = Problem::Fetch(FetchError::new(ErrorKind::TooLarge, "x"));
         assert_eq!(too_large.message(&settings), "❌ This file is larger than the 8 GB limit.");
+        let private = Problem::Fetch(FetchError::new(ErrorKind::LoginNeeded, "private"));
+        assert_eq!(private.message(&settings), text::DOWNLOAD_FAILED);
         let blocked = Problem::Fetch(FetchError::new(ErrorKind::Blocked, "HTTP Error 403"));
-        assert_eq!(blocked.message(&settings), text::DOWNLOAD_FAILED);
+        assert_eq!(blocked.message(&settings), text::SITE_REFUSES);
         assert_eq!(blocked.describe(), ("blocked", "HTTP Error 403".to_owned()));
         assert_eq!(Problem::TimeLimit(5).describe().1, "stopped after 5 minutes");
     }

@@ -2,7 +2,7 @@ import {
   Ago, Badge, Button, Card, Dialog, Facts, Field, FileTextButton, Loaded, Notice, NumberInput, Page, Table, Tabs, TextArea,
   TextInput, Toggle, api, attempt, confirmDialog, fmt, html, setParams, toast, useLoad, useState,
 } from '../kit.js';
-import { useLive } from '../common.js';
+import { siteName, useLive } from '../common.js';
 
 const TABS = [
   { value: '', label: 'Downloads' },
@@ -208,13 +208,17 @@ function Sites({ all, reload }) {
             render: (site) => html`<span class="row">
               ${site.cookies_at && html`<${Badge} tone="info" icon="key">Cookies<//>`}
               ${site.proxy && html`<${Badge} tone="info" icon="shield">Proxy<//>`}
-              ${!site.cookies_at && !site.proxy && html`<span class="muted">Direct</span>`}
+              ${site.access
+                ? html`<span class="muted">Same as ${siteName(site.access)}</span>`
+                : !site.cookies_at && !site.proxy && html`<span class="muted">Direct</span>`}
             </span>`,
           },
           { key: 'on', label: 'On', render: (site) => html`<${Toggle} bare label=${site.label} checked=${site.enabled} onChange=${() => toggle(site)} />` },
           {
             key: 'do', label: '',
-            render: (site) => html`<div class="cell-actions"><${Button} small icon="edit" onClick=${() => setEditing(site.name)}>Change<//></div>`,
+            render: (site) =>
+              !site.access &&
+              html`<div class="cell-actions"><${Button} small icon="edit" onClick=${() => setEditing(site.name)}>Change<//></div>`,
           },
         ]} />
     <//>

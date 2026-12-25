@@ -22,12 +22,15 @@ async fn everything(app: &App) -> Result<Value, Failure> {
     let sites: Vec<_> = SITES
         .iter()
         .map(|site| {
+            let access = site.access_name();
             json!({
                 "name": site.name,
                 "label": site.label,
                 "enabled": settings.site_enabled(site.name),
-                "proxy": settings.proxy_for(site.name).unwrap_or_default(),
-                "cookies_at": app.cookies.changed_at(site.name),
+                // Set for a site that uses the access of another one.
+                "access": (access != site.name).then_some(access),
+                "proxy": settings.proxy_for(access).unwrap_or_default(),
+                "cookies_at": app.cookies.changed_at(access),
             })
         })
         .collect();
